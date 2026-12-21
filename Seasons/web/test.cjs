@@ -3,13 +3,39 @@ process.chdir(__dirname);
 const html=fs.readFileSync('../../四季转盘.html','utf8');
 assert(!/(<video|<audio|\.mp4|fetch\(|https?:|src=)/i.test(html));
 const src=html.split(/<script[^>]*>/)[1].split('</script>')[0];
-const {seasonClock,weightsAt,createCats,shapes,furRoots,furGroups}=Function(src.split('function makeRenderer')[0]+';return {seasonClock,weightsAt,createCats,shapes,furRoots,furGroups}')();
+const {seasonClock,weightsAt,createCats,createPhysicsWorld,shapes,furRoots,furGroups}=Function(src.split('function makeRenderer')[0]+';return {seasonClock,weightsAt,createCats,createPhysicsWorld,shapes,furRoots,furGroups}')();
 const close=(a,b,tol=1e-7)=>assert(Math.abs(a-b)<tol,a+' differs from '+b);
 const angle=(a,b)=>Math.abs((a-b+1.5)%1-.5);
 const clock=seasonClock();
 const advance=createCats(77);
 let old=null,maxStep=0,maxRise=0;
 const fps=30;
+{
+  const physics=createPhysicsWorld({outer:.9,inner:.2,damping:1});
+  const ball=physics.add({x:.88,y:0,vx:.8,vy:.1,radius:.03,restitution:.8});
+  physics.step(.25);
+  assert(ball.x<.9&&ball.vx<0,'outer boundary impulse missing');
+  const saved=physics.snapshot(),x=ball.x,y=ball.y;
+  physics.step(.4);physics.restore(saved);
+  close(physics.bodies[0].x,x);close(physics.bodies[0].y,y);
+  const three=createPhysicsWorld({outer:.9,inner:.2,down:2,damping:1});
+  const falling=three.add({x:.45,y:0,z:.18,vx:.0,vy:.0,vz:0,radius:.025,restitution:.4});
+  three.step(.12);
+  assert(falling.z<.18&&falling.vz<0,'gravity integration missing');
+  three.step(1);
+  assert.equal(falling.z,0,'ground contact missing');
+  const pusher=three.add({x:.45,y:.01,z:0,radius:.02,static:true});
+  const before=falling.vx;
+  three.step(.04,[pusher]);
+  assert(Math.abs(falling.y)>.01||Math.abs(falling.vx-before)>.001,'rigid collider missing');
+  const winter=seasonClock(),snowCats=createCats(123);
+  winter.transition(4);
+  for(let i=0;i<900;i++)snowCats(1/60,winter.advance(1/60));
+  const winterState=winter.advance(0);
+  assert(Array.isArray(winterState.tracks)&&winterState.tracks.length>0,'snow tracks missing');
+  assert(winterState.tracks.every(t=>Number.isFinite(t.x)&&Number.isFinite(t.y)&&t.born<=winterState.trackTime));
+  console.log('Physics boundary, snapshot and snow tracks passed',{tracks:winterState.tracks.length});
+}
 // 毛根要固定在单位球上，重复播放和切换画质时不重新随机。
 {
   const roots=furRoots();

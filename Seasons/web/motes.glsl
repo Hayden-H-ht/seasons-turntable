@@ -16,21 +16,14 @@ void main(){
    p+=vec2(.011*wave,.009*cos(t*2.+r*4.));
    c=vec3(.97,1.,.88)*(.56+.52*w+.18*wave);
    width=.00132*k*(.43+seed);
- } else if(i<14500){
+ } else if(i<10100){
    float up=fract(seed+.20*t);
    p+=vec2(-p.y,p.x)*(.28*up)+vec2(.024*sin(t*3.+phi),.012*cos(t*4.+phi));
    z=.035+.35*up*(.55+w*.65);
    width=.00112*s.z*(.55+w)*smoothstep(0.,.08,up)*(1.-smoothstep(.6,1.,up));
    rot=t*(3.+l*6.)+phi*3.; stretch=1.6+1.55*seed;
    c=vec3(1.,.77+.18*l,.47+.27*l)*(.81+.16*sin(rot));
- } else if(i<23000){
-   float fall=fract(w-t*(.28+.17*l));
-   p*=1.18;
-   p+=.075*vec2(sin(t*1.5+seed*52.),cos(t+phi*7.));
-   z=.027+fall*(.35+.4*seed);
-   width=.00146*(.44+seed)*s.w*smoothstep(0.,.12,fall)*(1.-smoothstep(.78,1.,fall));
-   c=vec3(.86,.91,1.)*(.64+.65*l);
- }else{
+ } else {
    p*=.94;
    z=.045+seed*.29+.055*cos(t*1.7+phi);
    p+=.04*vec2(sin(t*1.5+phi),cos(t*1.2+seed));

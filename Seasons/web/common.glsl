@@ -32,7 +32,16 @@ vec2 plane(vec2 q,float z){
   float y=(q.y*(1.-z*a/d)+b*z)/(a+q.y*b/d);
   return vec2(q.x*(1.-(b*y+a*z)/d),y);
 }
-float snow(vec2 p){return .033+.022*(n(p*9.)-.5)+.010*(n(p*28.)-.5);}
+// 低频雪丘与 seasons.js 共享，细小的风纹只改变表面光照。
+float snow(vec2 p){
+  return .034+.005*sin(9.*p.x+4.*p.y)*cos(8.*p.y-2.*p.x)
+    +.0028*cos(17.*p.y-7.*p.x+sin(11.*p.x))
+    +.0016*sin(28.*p.x+16.*p.y)+.009*smoothstep(.83,.982,length(p));
+}
+vec2 corner(int j){
+  return vec2((j==0||j==3||j==5)?-1.:1.,(j<2||j==3)?-1.:1.);
+}
+mat2 rotate2(float r){return mat2(cos(r),sin(r),-sin(r),cos(r));}
 float shade(vec2 p){
  float k=1.;
  for(int j=0;j<2;j++){
@@ -47,7 +56,6 @@ float shade(vec2 p){
  vec2 delta=p-plaything.xy;
  return k*(1.-plaything.z*.54*exp(-dot(delta,delta)*950.));
 }
-
 // 每个位置沿指针走过的方向渐变。四季共用周期权重，整圈首尾和一阶导数相接。
 vec4 seasons(vec2 p){
  float theta=fract(ang(p)/tau-zeroAngle);
@@ -58,3 +66,5 @@ vec4 seasons(vec2 p){
 vec3 skyHue(){
  return mat4x3(vec3(.015,.022,.031),vec3(.012,.029,.022),vec3(.045,.024,.012),vec3(.013,.022,.042))*atmosphere;
 }
+
+

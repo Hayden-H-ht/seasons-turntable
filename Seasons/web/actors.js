@@ -28,6 +28,52 @@ function furGroups(data){
   }
   return coats.map((v,i)=>v.subarray(0,end[i]));
 }
+// 动作与雪地接触检测调用同一个爪垫定位函数。内部模拟的 z 以当前地面为零。
+function pawPose(cat,k,l,t){
+  const {x,y,face,step,walk,sit,paw,caught}=cat;
+  const catchBlend=cat.catchBlend||0,blend=caught?catchBlend:1,v=caught?.phase??cat.leapPhase;
+  const support=caught?.support??cat.jump?.support??cat.support;
+  const air=cat.air+(caught?.air||0)*catchBlend,arc=cat.arc+(caught?.arc||0)*catchBlend;
+  const leapPulse=(a,b,c,d,at=v)=>blend*pulse(at,a,b,c,d);
+  const sign=1-2*cat.id,fx=cos(face),fy=sin(face),z=cat.z??(cat.arc+cat.lift);
+  const pt=(u,v,h)=>[x+u*fx-v*fy,y+u*fy+v*fx,z+h];
+  const move=walk*(1-air),sink=smooth(sit*1.23),fold=smooth((sit-.17)*1.21);
+  const held=cat.ear*(1-.7*catchBlend),sniff=max(cat.sniff,cat.bite),swing=cat.swing;
+  const spring=leapPulse(-.13,.06,.22,.43),wiggle=sin(t*(9+5*cat.id)+cat.id);
+  const front=l>0,q=stridePhase(step,k,l);
+  const swingPhase=clamp((q-.61)/.39),lift=sin(PI*swingPhase)**2;
+  const pace=cat.watch?cat.orient:cat.speed;
+  const travel=pace+.023*Math.abs(cat.turn);
+  const stride=.086*(.305-q+swingPhase-sin(tau*swingPhase)/tau)*move;
+  const spin=cat.turn/max(.045,travel);
+  const advance=stride*(pace/max(.045,travel)-k*.012*spin);
+  const reach=front?.023-.005*fold+.014*sniff:-.023+.016*sink;
+  const touch=front&&k===sign?paw:0;
+  // 每次按迈步顺序决定领爪，前掌先抬再探出，后掌蹬伸后收向腹下。
+  const lead=k*cat.leadPaw;
+  const qJump=v+.016*lead;
+  const reachPhase=front?leapPulse(.016,.40,.625,1.006,qJump):leapPulse(.038,.268,.477,.875,qJump);
+  const foldPaw=front?leapPulse(-.108,.104,.19,.445,qJump):leapPulse(.483,.779,.852,1.164,qJump);
+  // 探爪时由肩膀带动这一只前掌，避免把转身迈步的行程叠加到拍杆上。
+  const dx=reach+advance*(1-touch)+(front
+    ?(.048+.005*lead)*reachPhase+.006*spring
+    :(-.051+.006*lead)*reachPhase+.013*foldPaw);
+  // 后趾最后离地并短暂停留在原支点，前掌接地后后腿延迟落下。
+  const contact=front?smooth((qJump-.912)/.077):1-smooth((qJump-.016)/.107);
+  const fly=front?.036*foldPaw+.012*reachPhase
+    :.013*reachPhase+.029*foldPaw+.008*leapPulse(.64,.87,.967,1.17,qJump);
+  const dz=.0062+.012*move*lift*(1-touch)+.025*touch+fly*(1-contact)-arc*contact;
+  const foot=pt(lerp(dx+.030*touch,l*.021+.005*k*wiggle,held),
+    k*(.0118+.003*sink)-.009*touch*sign+spin*stride*reach*(1-touch)-held*swing*(front?.012:.029),
+    lerp(dz,(front?.01:-.029)+k*.005*wiggle,held));
+  if(support){
+    const plant=front?leapPulse(.846,.968,1.035,1.20,qJump):leapPulse(-.37,-.18,.049,.162,qJump);
+    const heading=face+support.yaw,fx=cos(heading),fy=sin(heading);
+    foot[0]=lerp(foot[0],x+support.dx+l*.023*fx-k*.0118*fy,plant);
+    foot[1]=lerp(foot[1],y+support.dy+l*.023*fy+k*.0118*fx,plant);
+  }
+  return {foot,front,touch,lift,foldPaw,reachPhase};
+}
 function shapes(t,phase,cats){
   let offset=0;
   function form(c,a,b,d,color,kind=0){
@@ -42,8 +88,7 @@ function shapes(t,phase,cats){
   cats.forEach((cat,j)=>{
     const {x,y,z,face,step,walk,sit,nose,rub,paw,blink,lean,gaze,caught,catchBlend}=cat;
     const blend=caught?catchBlend:1,v=caught?.phase??cat.leapPhase;
-    const support=caught?.support??cat.support;
-    const air=cat.air+(caught?.air||0)*catchBlend,arc=cat.arc+(caught?.arc||0)*catchBlend;
+    const air=cat.air+(caught?.air||0)*catchBlend;
     const compress=cat.compress+(caught?.compress||0)*catchBlend;
     const stretch=cat.stretch+(caught?.stretch||0)*catchBlend;
     const leapPulse=(a,b,c,d,at=v)=>blend*pulse(at,a,b,c,d);
@@ -82,38 +127,7 @@ function shapes(t,phase,cats){
     // 四拍步态。支撑段爪子与躯干反向等速，摆动段抬爪再收回。
     for(const k of [-1,1]){
       for(const l of [-1,1]){
-        const front=l>0,q=fract(step+(k<0?.5:0)+(front?.23:0));
-        const swingPhase=clamp((q-.61)/.39),lift=sin(PI*swingPhase)**2;
-        const pace=cat.watch?cat.orient:cat.speed;
-        const travel=pace+.023*Math.abs(cat.turn);
-        const stride=.086*(.305-q+swingPhase-sin(tau*swingPhase)/tau)*move;
-        const spin=cat.turn/max(.045,travel);
-        const advance=stride*(pace/max(.045,travel)-k*.012*spin);
-        const reach=front?.023-.005*fold+.014*sniff:-.023+.016*sink;
-        const touch=front&&k===sign?paw:0;
-        // 每次按迈步顺序决定领爪，前掌先抬再探出，后掌蹬伸后收向腹下。
-        const lead=k*cat.leadPaw;
-        const qJump=v+.016*lead;
-        const reachPhase=front?leapPulse(.016,.40,.625,1.006,qJump):leapPulse(.038,.268,.477,.875,qJump);
-        const foldPaw=front?leapPulse(-.108,.104,.19,.445,qJump):leapPulse(.483,.779,.852,1.164,qJump);
-        // 探爪时由肩膀带动这一只前掌，避免把转身迈步的行程叠加到拍杆上。
-        const dx=reach+advance*(1-touch)+(front
-          ?(.048+.005*lead)*reachPhase+.006*spring
-          :(-.051+.006*lead)*reachPhase+.013*foldPaw);
-        // 后趾最后离地并短暂停留在原支点，前掌接地后后腿延迟落下。
-        const contact=front?smooth((qJump-.912)/.077):1-smooth((qJump-.016)/.107);
-        const fly=front?.036*foldPaw+.012*reachPhase
-          :.013*reachPhase+.029*foldPaw+.008*leapPulse(.64,.87,.967,1.17,qJump);
-        const dz=.0062+.012*move*lift*(1-touch)+.025*touch+fly*(1-contact)-arc*contact;
-        const foot=pt(lerp(dx+.030*touch,l*.021+.005*k*wiggle,held),
-          k*(.0118+.003*sink)-.009*touch*sign+spin*stride*reach*(1-touch)-held*swing*(front?.012:.029),
-          lerp(dz,(front?.01:-.029)+k*.005*wiggle,held));
-        if(support){
-          const plant=front?leapPulse(.846,.968,1.035,1.20,qJump):leapPulse(-.37,-.18,.049,.162,qJump);
-          const heading=face+support.yaw,fx=cos(heading),fy=sin(heading);
-          foot[0]=lerp(foot[0],x+support.dx+l*.023*fx-k*.0118*fy,plant);
-          foot[1]=lerp(foot[1],y+support.dy+l*.023*fy+k*.0118*fx,plant);
-        }
+        const {foot,front,touch,lift,foldPaw,reachPhase}=pawPose(cat,k,l,t);
         const joint=add(front?shoulder:pelvis,scale(s,k*(front?.012:.014)));
         const bend=(front?-.006:.011)+.004*lift*move
           +(front?-.009:.008)*foldPaw+(front?-.005:.006)*compress;
@@ -174,8 +188,7 @@ function shapes(t,phase,cats){
   const toy=cats[0].prop||cats[1].prop;
   if(toy){
     const yarn=toy.kind==='yarn',a=toy.angle,r=toy.roll;
-    const fall=.107*(1-clamp(toy.age/.33)**2)+.019*pulse(toy.age,.33,.43,.44,.56);
-    const origin=[toy.x,toy.y,toy.z+fall+(yarn?.028:.019)];
+    const origin=[toy.x,toy.y,toy.z+toy.fall+(yarn?.0235:.019)];
     if(yarn){
       const x=[cos(a)*cos(r),sin(a)*cos(r),-sin(r)],y=[-sin(a),cos(a),0];
       form(origin,scale(x,.023),scale(y,.023),scale(cross(x,y),.023),[1,.345,.26],10);

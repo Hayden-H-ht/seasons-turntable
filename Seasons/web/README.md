@@ -8,6 +8,14 @@
 
 脸颊、胸口和尾巴的绒毛会跟着身体运动。摸头时毛发贴顺，生气时背毛和尾巴蓬起，跳跃时毛尖向后掠。网页会按渲染速度调整毛束数量。
 
+## 秋冬地面和降雪
+
+秋季草地由弯曲的麦秆、成粒麦穗和会落回草层的卷叶组成。冬季地面使用带起伏法线的积雪层，盘沿保留少量覆雪枯穗。雪花分为远景细雪、中景晶片和近景柔焦雪，按空气阻力、风向和片径缓慢飘落，并会在猫咪轮廓前自动减弱。
+
+冬天行走时，四只爪子按真实支撑阶段分别压入雪面。压痕有掌垫、脚趾、凹陷阴影和被挤起的雪边，经过一段时间会被新雪覆盖。猫咪腾空、坐下、被抱起时不会连续印出拖痕。
+
+毛线球使用离线二维刚体和竖直落地物理。它有质量、重力、弹性、滚动阻力和不同季节的地面摩擦，会与盘沿、转轴和猫咪身体碰撞。快速拨动时仍会保持滚动和回弹，不会穿过表盘边界。
+
 ## 和猫咪玩
 
 - 把鼠标停在猫咪头边，它会好奇地歪头看你。轻轻扫过头顶或轻点猫咪，它会眯起眼睛，头顶浮起爱心。
@@ -50,7 +58,7 @@ Windows 版「四季转盘-播放器.exe」把同一页面放进独立窗口，�
 
 在解压后的顶层目录执行 `node Seasons/web/build.cjs` 可重建三个独立网页。执行 `node Seasons/web/test.cjs` 可检查循环、姿态、季节切换、慢放和播放器入口。无需安装 npm 包。Windows 播放器源码在 `Seasons/desktop`，使用 `dotnet publish Seasons/desktop/SeasonsPlayer.csproj -c Release -o Seasons/build/player-app` 重建。
 
-seasons.js 控制轮转，behavior.js 负责选路、情绪、相遇和起跳，touch.js 处理鼠标、触摸和屏幕坐标换算。actors.js 负责猫咪姿态与麦穗指针，form.glsl 和 coat.glsl 定义曲面和材质。common.glsl、plate.glsl、field.glsl 和 motes.glsl 负责季节混合、黑胶唱盘、草叶和粒子。renderer.js 组织渲染，post.glsl 绘制柔光，app.js 处理控制按钮，music.js 合成音乐。
+seasons.js 控制轮转，behavior.js 负责选路、情绪、相遇、起跳、脚印和交互，physics.js 提供离线刚体积分，touch.js 处理鼠标、触摸和屏幕坐标换算。actors.js 负责猫咪姿态与麦穗指针，form.glsl 和 coat.glsl 定义曲面和材质。common.glsl、plate.glsl、field.glsl、ears.glsl、leaves.glsl 和 motes.glsl 负责季节混合、黑胶唱盘、积雪、麦穗、落叶和降雪，snowfall.glsl 与 crystal.glsl 绘制分层雪花，stamp.glsl 与 print.glsl 生成雪面压痕。renderer.js 组织渲染，post.glsl 绘制柔光，app.js 处理控制按钮，music.js 合成音乐。
 
 测试使用固定随机种子，覆盖三档速度与手动选季下的 32 组路线，检查全盘活动范围、连续转身、起跳朝向、离地高度、相遇距离和暂停时的姿态。跳跃测试会在每秒 24、60 和 120 帧下读取四个爪心与肩髋位置，检查蹬地、越杆和落地顺序。另有摸头、生气、恢复、追光、15 组跳跃中抱起、64 组指针附近放手和 144 组喂鱼、玩球、贴贴的行为测试。慢放测试检查 625 个姿态在五种画幅下的位置，并模拟控制按钮、键盘、进度条和画布恢复。可向 createCats 传入整数种子，以相同的时间步长重放同一条路线。
 

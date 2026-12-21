@@ -2,8 +2,8 @@ const fs=require('node:fs');
 process.chdir(__dirname);
 const read=file=>fs.readFileSync(file,'utf8').trim();
 const shader={};
-for(const name of ['common','stars','plate','field','motes','form','coat','post']) shader[name]=read(name+'.glsl');
-const engine=['seasons.js','behavior.js','actors.js','renderer.js'];
+for(const name of ['common','stars','plate','field','motes','ears','grain','leaves','veins','snowfall','crystal','stamp','print','form','coat','post']) shader[name]=read(name+'.glsl');
+const engine=['seasons.js','physics.js','behavior.js','actors.js','renderer.js'];
 const shaders='const shaders={\n'+Object.entries(shader).map(([k,v])=>k+':`\n'+v+'\n`').join(',\n')+'\n};\n';
 function build(page,template,scripts){
   const code=shaders+[...engine,...scripts].map(read).join('\n\n');

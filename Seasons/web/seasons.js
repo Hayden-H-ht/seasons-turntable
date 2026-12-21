@@ -65,7 +65,16 @@ function seasonClock(){
   return {advance,transition,snapshot,restore,spring(){transition(1);restarting=true},get held(){return held},get speed(){return seconds},
     slower(){seconds=seconds===24?36:seconds===36?48:24}};
 }
-function snowLevel(state,x,y){
+function winterAt(state,x,y){
+  if(!state.amount)return state.pinned[3];
   const az=fract(Math.atan2(y,x)/tau-state.zero);
-  return .033*(state.pinned[3]+state.amount*weightsAt(state.phase,az)[3]);
+  const v=(state.phase-.88*az+4)%4;
+  return state.pinned[3]+state.amount*(v<.12?1-smooth(v/.12):smooth((v-3)/.12));
+}
+function snowLevel(state,x,y){
+  const winter=winterAt(state,x,y);
+  if(!winter)return 0;
+  return winter*(.034+.005*sin(9*x+4*y)*cos(8*y-2*x)
+    +.0028*cos(17*y-7*x+sin(11*x))+.0016*sin(28*x+16*y)
+    +.009*smooth((hypot(x,y)-.83)/.152));
 }

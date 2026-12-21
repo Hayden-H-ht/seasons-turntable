@@ -57,6 +57,7 @@ void main(){
  }else{
     col=base*(.776+.149*key+.036*sun+.27*bounce)+vec3(.043,.04,.025);
     col+=vec3(.048,.056,.065)*glint+vec3(.25,.21,.15)*rim*(.51+back)+vec3(.081,.064,.034)*gold;
+    col*=mix(vec3(1.),vec3(.80,.824,.87)+.13*key,atmosphere.w);
  }
  if(fluff>0.){
    float tip=strand.y,grain=strand.z;

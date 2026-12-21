@@ -22,11 +22,13 @@ function makeRenderer(canvas,camera=null){
     gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(name+' '+gl.getProgramInfoLog(p));
     const loc={p};
-    for(const k of ['t','phase','cat[0]','fit','frameShift','bladeWidth','zeroAngle','pinned','autoWeight','spin','atmosphere','plaything','fluff','groom'])loc[k]=gl.getUniformLocation(p,k);
+    for(const k of ['t','phase','cat[0]','fit','frameShift','bladeWidth','zeroAngle','pinned','autoWeight','spin','atmosphere','plaything','imprints','stepDust[0]','seconds','fluff','groom'])loc[k]=gl.getUniformLocation(p,k);
     return loc;
   }
   const sky=program('star',quad,shaders.stars),plate=program('plate',quad,shaders.plate),
     field=program('grass',shaders.field,paint),motes=program('particles',shaders.motes,paint),
+    ears=program('seed heads',shaders.ears,shaders.grain),leaves=program('leaves',shaders.leaves,shaders.veins),
+    flakes=program('snowfall',shaders.snowfall,shaders.crystal),prints=program('paw pads',shaders.stamp,shaders.print),
     form=program('cats',shaders.form,shaders.coat),post=program('light',quad,shaders.post);
   function sphere(){
     const out=[],x=22,y=16;
@@ -63,6 +65,50 @@ function makeRenderer(canvas,camera=null){
   }
   gl.bindVertexArray(grass);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindVertexArray(null);
+  // 把足迹压在一张俯视高度图上，绘制雪面时只采样局部，不遍历历史脚印。
+  const stamps=gl.createVertexArray(),stampBuffer=gl.createBuffer(),stampData=new Float32Array(maxTracks*4);
+  const dust=new Float32Array(16*4),map=gl.createTexture(),snowFB=gl.createFramebuffer();
+  const size=matchMedia('(pointer:coarse)').matches?1024:2048;
+  gl.bindVertexArray(stamps);gl.bindBuffer(gl.ARRAY_BUFFER,stampBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,stampData.byteLength,gl.DYNAMIC_DRAW);
+  const slot=gl.getAttribLocation(prints.p,'stamp');
+  gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(slot,1);
+  gl.bindVertexArray(null);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,map);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,size,size,0,gl.RG,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,snowFB);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,map,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('浏览器无法绘制雪面。');
+  gl.clear(gl.COLOR_BUFFER_BIT);gl.activeTexture(gl.TEXTURE0);
+  gl.useProgram(plate.p);gl.uniform1i(plate.imprints,1);
+  let lastTracks=null,lastCover=-1;
+  function snowMap(tracks,now){
+    dust.fill(0);
+    for(let i=tracks.length-1,j=0;i>=0&&j<dust.length;i--){
+      const pt=tracks[i],age=now-pt.born;
+      if(age>.49)break;
+      dust[j++]=pt.x;dust[j++]=pt.y;dust[j++]=age;dust[j++]=pt.depth;
+    }
+    const cover=Math.floor(now*12);
+    if(lastTracks===tracks&&(!tracks.length||cover===lastCover))return;
+    lastTracks=tracks;lastCover=cover;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,snowFB);
+    gl.viewport(0,0,size,size);gl.disable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT);
+    if(!tracks.length)return;
+    let j=0;
+    for(const pt of tracks){
+      const age=now-pt.born;
+      stampData[j++]=pt.x;stampData[j++]=pt.y;stampData[j++]=pt.angle;
+      stampData[j++]=min(1,pt.depth)*(1-smooth((age-3)/(trackLifetime-3)));
+    }
+    gl.bindVertexArray(stamps);gl.bindBuffer(gl.ARRAY_BUFFER,stampBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,stampData,0,j);
+    gl.useProgram(prints.p);gl.enable(gl.BLEND);gl.blendEquation(gl.MAX);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,6,tracks.length);
+    gl.blendEquation(gl.FUNC_ADD);gl.disable(gl.BLEND);gl.bindVertexArray(null);
+  }
   const stars=gl.createTexture(),scene=gl.createTexture(),fb=gl.createFramebuffer(),depth=gl.createRenderbuffer();
   function texture(tex,w,h,mip){
     gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -97,6 +143,8 @@ function makeRenderer(canvas,camera=null){
     const {phase,hand,pinned,amount,zero,atmosphere}=state;
     const positions=cats.flatMap(c=>[c.x,c.y,c.z,c.face]);
     const prop=cats[0].prop||cats[1].prop;
+    const winter=pinned[3]>0||amount>0&&(phase>=3||phase<1);
+    if(winter)snowMap(state.tracks||[],state.trackTime??t);
     const count=levels[quality][0];
     function activate(program){
       gl.useProgram(program.p);
@@ -106,7 +154,7 @@ function makeRenderer(canvas,camera=null){
       gl.uniform1f(program.autoWeight,amount);gl.uniform4fv(program.pinned,pinned);
       gl.uniform4fv(program.atmosphere,atmosphere);
       gl.uniform4fv(program['cat[0]'],positions);
-      gl.uniform3f(program.plaything,prop?.x||0,prop?.y||0,prop?1:0);
+      gl.uniform3f(program.plaything,prop?.x||0,prop?.y||0,prop?Math.exp(-prop.fall*12):0);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,w,h);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
@@ -127,12 +175,27 @@ function makeRenderer(canvas,camera=null){
       gl.drawArraysInstanced(gl.TRIANGLES,mesh.length/3,3*(i?strands/8:strands),group.length/16);
     });
     gl.disable(gl.BLEND);
-    if(pinned[3]<1){
+    if(atmosphere[3]<1){
       gl.bindVertexArray(grass);activate(field);
       gl.uniform1f(field.bladeWidth,(650000/count)**.41);
       gl.drawElements(gl.TRIANGLE_STRIP,6*count,gl.UNSIGNED_INT,0);
     }
-    gl.bindVertexArray(null);activate(motes);gl.drawArrays(gl.TRIANGLES,0,6*23065);
+    gl.bindVertexArray(null);
+    if(atmosphere[2]>0||winter){
+      activate(ears);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6*14,atmosphere[2]>0?1248:168);
+    }
+    if(atmosphere[2]>0){
+      activate(leaves);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6*2*6,246);
+    }
+    if(atmosphere[3]<1){activate(motes);gl.drawArrays(gl.TRIANGLES,0,6*10165)}
+    if(winter){
+      activate(flakes);gl.uniform1f(flakes.seconds,t);gl.uniform4fv(flakes['stepDust[0]'],dust);
+      gl.enable(gl.BLEND);gl.depthMask(false);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,1600);
+      gl.depthMask(true);gl.disable(gl.BLEND);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);
     gl.viewport(0,0,canvas.width,canvas.height);gl.bindTexture(gl.TEXTURE_2D,scene);
     gl.generateMipmap(gl.TEXTURE_2D);activate(post);gl.drawArrays(gl.TRIANGLES,0,3);

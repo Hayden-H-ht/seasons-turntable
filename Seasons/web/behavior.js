@@ -10,6 +10,8 @@ function glideTime(u,edge){
   return u<.5?k:1-k;
 }
 const gatherTime=.36,settleTime=.43,catchTime=.23;
+const maxTracks=384,trackLifetime=32;
+const stridePhase=(step,k,l)=>fract(step+(k<0?.5:0)+(l>0?.23:0));
 const polar=(r,a)=>({x:r*cos(a),y:r*sin(a)});
 const azimuth=p=>Math.atan2(p.y,p.x);
 const radius=p=>hypot(p.x,p.y);
@@ -23,6 +25,12 @@ function createCats(seed=Math.random()*4294967296){
     return lerp(lo,hi,seed/4294967296);
   }
   let time=0,lastHand,meeting=null,cool=0,seek=0,hover=null,toy=null,ahead,focus=0,reunion=false;
+  let groundState;
+  const physics=createPhysicsWorld({outer:.942,inner:.236,surface(b){
+    const snow=winterAt(groundState,b.x,b.y);
+    return {damping:lerp(.994,.988,snow),rolling:lerp(.018,.047,snow),bounce:lerp(.37,.17,snow)};
+  }});
+  let tracks=[];
   const pair=[0,1].map(j=>({
     x:j?.308:-.087,y:j?.55:.592,face:j?PI-.1:-.1,id:j,
     target:{x:.11,y:.57},pace:random(.083,.108),speed:0,step:random(),turn:0,
@@ -30,7 +38,8 @@ function createCats(seed=Math.random()*4294967296){
     compress:0,stretch:0,walk:0,lean:0,jump:null,watch:null,lock:0,blinkAt:random(1,4),
     recent:[],bend:j?1:-1,patience:random(5.3,6.4),stress:0,madTill:0,anger:0,
     petTill:0,pet:0,lift:0,held:null,drop:null,caught:null,swing:0,notice:0,signal:0,signalAt:-9,
-    flightPhase:0,leapPhase:-1,leadPaw:j?1:-1,attention:0,bite:0,swatAt:-10,stalk:0,ready:0,ear:0,orient:0,glance:0
+    flightPhase:0,leapPhase:-1,leadPaw:j?1:-1,attention:0,bite:0,swatAt:-10,stalk:0,ready:0,ear:0,orient:0,glance:0,
+    previousStep:0,landed:0,vx:0,vy:0
   }));
   function wander(c,other,leaving=false){
     // 按面积采样，从一组候选落点中偏向新区域，同时保留短距离闲逛。
@@ -60,26 +69,28 @@ function createCats(seed=Math.random()*4294967296){
     cool=max(cool,time+1.9);seek=max(seek,time+5);
   }
   function signal(c,kind){c.signal=kind;c.signalAt=time}
+  function clearToy(){if(toy?.body)physics.remove(toy.body);toy=null}
   function annoy(c,value){
     c.stress+=value;
     if(c.stress<c.patience)return false;
     c.stress=0;c.madTill=time+random(5.4,7.4);c.petTill=0;
-    if(toy?.id===c.id)toy=null;
+    if(toy?.id===c.id)clearToy();
     interrupt();wander(c,pair[1-c.id],true);signal(c,-1);
     return true;
   }
   // 小鱼落到地面，毛线球按实际位移滚动，碰到盘边或转轴时反弹。
   function offer(kind){
     if(kind==='together'){
-      toy=null;reunion=true;cool=seek=time-.1;
+      clearToy();reunion=true;cool=seek=time-.1;
       for(const c of pair){c.petTill=c.rest=0;c.bend=0}
       if(meeting)Object.assign(meeting,{style:2,age:0,duration:5.8,happy:false});
       return true;
     }
-    if(kind==='yarn'&&toy?.kind===kind){toy=null;return true}
+    if(kind==='yarn'&&toy?.kind===kind){clearToy();return true}
     const c=kind==='fish'?(pair.find(p=>p.madTill>time)||pair[focus]):pair[focus];
     if(c.held||c.drop)return false;
     interrupt();c.petTill=c.rest=0;c.bend=0;
+    if(toy?.body)physics.remove(toy.body);
     const ball=kind==='yarn',offset=polar(ball?.17:.125,c.face);
     let point=onDial({x:c.x+offset.x,y:c.y+offset.y},.277,.9);
     if(distance(c,point)<.095||distance(pair[1-c.id],point)<.1){
@@ -88,41 +99,38 @@ function createCats(seed=Math.random()*4294967296){
       if(distance(pair[1-c.id],point)<.1)point=polar(radius(c),2*azimuth(c)-ang);
     }
     toy={...point,kind,id:c.id,until:time+(ball?32:24),vx:0,vy:0,roll:0,
-      angle:ball?c.face:0,age:0,meal:0,next:time+.5};
+      angle:ball?c.face:0,age:0,meal:0,next:time+.5,body:null,bodyId:0};
+    toy.body=physics.add({x:toy.x,y:toy.y,z:.107,radius:ball?.023:.014,
+      mass:ball?.018:.026,restitution:ball?.82:.12,friction:.16});
+    toy.bodyId=toy.body.id;
     if(ball)kick(toy,c.face,.24);
     return true;
   }
   function kick(ball,angle,speed){
-    ball.vx=speed*cos(angle);ball.vy=speed*sin(angle);
+    const b=ball.body;
+    physics.impulse(b,b.mass*(speed*cos(angle)-b.vx),b.mass*(speed*sin(angle)-b.vy),
+      b.z<.001?b.mass*speed*.16:0);
+    ball.vx=b.vx;ball.vy=b.vy;
     ball.angle=angle;ball.next=time+.52;
   }
   function playTick(dt){
     if(!toy?.kind)return;
     const item=toy;item.age+=dt;
-    if(item.kind==='yarn'){
-      const fade=Math.exp(-dt*1.95);
-      item.vx*=fade;item.vy*=fade;
-      item.x+=item.vx*dt;item.y+=item.vy*dt;
-      item.roll+=hypot(item.vx,item.vy)*dt/.023;
-      // 另一只猫也能接球。用沿身体中线的最近点挡球，避免球滚穿猫咪。
+    const ball=item.kind==='yarn',body=item.body;
+    const colliders=ball?pair.filter(c=>!c.held&&!c.drop).map(c=>({
+      x:c.x,y:c.y,z:c.arc,vx:c.vx,vy:c.vy,fx:cos(c.face),fy:sin(c.face),
+      half:.029,height:.074,radius:.019,restitution:.35,friction:.14,static:true
+    })):[];
+    physics.step(dt,colliders);
+    item.x=body.x;item.y=body.y;item.vx=body.vx;item.vy=body.vy;item.roll=body.roll;
+    if(ball){
       for(const p of pair){
         if(p.held||p.drop||p.arc>.042)continue;
         const dx=item.x-p.x,dy=item.y-p.y,fx=cos(p.face),fy=sin(p.face);
-        const t=limit(dx*fx+dy*fy,.029),x=dx-t*fx,y=dy-t*fy,d=hypot(x,y);
         if(time>item.next&&p.madTill<time&&!p.jump&&!p.watch&&
            dx*fx+dy*fy>.046&&hypot(dx,dy)<.082)item.id=p.id;
-        if(d<.042&&d>0){
-          item.x+=x*(.042/d-1);item.y+=y*(.042/d-1);
-          const dot=min(0,item.vx*x+item.vy*y)/(d*d);
-          item.vx-=1.35*dot*x;item.vy-=1.35*dot*y;
-        }
       }
-      const r=radius(item);
-      if(r<.236||r>.942){
-        const normal=polar(1,azimuth(item)),bounce=1.67*(normal.x*item.vx+normal.y*item.vy);
-        item.vx-=bounce*normal.x;item.vy-=bounce*normal.y;
-        Object.assign(item,onDial(item,.236,.942));item.angle=Math.atan2(item.vy,item.vx);
-      }
+      if(hypot(item.vx,item.vy)>.0001)item.angle=Math.atan2(item.vy,item.vx);
     }
     const c=pair[item.id],other=pair[1-item.id];
     if(c.held||c.drop||c.watch||c.jump||item.age<.4)return;
@@ -131,7 +139,7 @@ function createCats(seed=Math.random()*4294967296){
     if(item.kind==='fish'){
       item.meal+=dt;
       if(item.meal>1.62){
-        signal(c,1);c.stress=c.madTill=0;c.petTill=time+1.45;toy=null;
+        signal(c,1);c.stress=c.madTill=0;c.petTill=time+1.45;clearToy();
       }
     }else if(time>item.next&&c.madTill<time){
       const aim=Math.atan2(other.y-item.y,other.x-item.x);
@@ -145,7 +153,7 @@ function createCats(seed=Math.random()*4294967296){
   function input(action,id,point){
     const c=pair[id];
     if(action==='yarn'||action==='fish'||action==='together')return offer(action);
-    if(action==='clear'){toy=null;reunion=false;return true}
+    if(action==='clear'){clearToy();reunion=false;return true}
     if(action==='hover'){hover=point;return true}
     if(action==='release'){
       if(!c?.held)return false;
@@ -167,6 +175,7 @@ function createCats(seed=Math.random()*4294967296){
       if(!choices.length)return false;
       const chosen=choices.find(p=>p.id===toy?.id&&toy.until>time+3.8)||choices[0];
       interrupt();chosen.rest=0;chosen.bend=0;
+      clearToy();
       toy={...onDial(point),id:chosen.id,until:time+max(5,distance(chosen,point)/.173+2)};
       return true;
     }
@@ -176,14 +185,14 @@ function createCats(seed=Math.random()*4294967296){
     if(c.held||c.drop)return false;
     if(action==='pet'){
       if(c.jump||c.watch)return false;
-      interrupt();if(toy?.id===id)toy=null;
+      interrupt();if(toy?.id===id)clearToy();
       if(!annoy(c,1)){
         c.petTill=time+1.46;c.rest=0;signal(c,1);
       }
       return true;
     }
     if(action==='grab'){
-      interrupt();toy=null;
+      interrupt();clearToy();
       if(annoy(c,1.65))return false;
       // 在腾空中接住时保留原来四肢和尾巴的姿势，再逐渐放松到悬垂状态。
       if(c.jump)c.caught={at:time,phase:c.leapPhase,arc:c.arc,air:c.air,compress:c.compress,stretch:c.stretch,
@@ -226,7 +235,7 @@ function createCats(seed=Math.random()*4294967296){
       }
       const p=smooth(d.age/.35);
       c.x=lerp(d.start.x,d.goal.x,p);c.y=lerp(d.start.y,d.goal.y,p);
-      c.lift=d.from*(1-clamp(d.age/.39)**2)+max(0,.18-d.from)*sin(PI*clamp(d.age/.39));
+      c.lift=releaseHeight(d.from,d.age,.39);
       c.compress=.82*pulse(d.age,.31,.445,.47,.78);
       if(d.age>=.78){c.drop=null;c.compress=0;wander(c,other);c.lock=time}
     }
@@ -349,10 +358,37 @@ function createCats(seed=Math.random()*4294967296){
     const tangent=r<.3?PI/2-.22:PI-Math.asin(.30/r);
     return angle+c.bend*tangent;
   }
-  function tick(dt,hand,omega){
+  function recordSnowTracks(state,c){
+    const landing=c.jump||c.drop;
+    if(!landing)c.landed=0;
+    if(c.held||c.lift>0||c.arc>0||c.sit>.22||c.caught)return;
+    if(landing){
+      if(c.landed===15||c.jump&&c.leapPhase<1||c.drop&&c.drop.age<.4)return;
+    }else if(c.walk<.19||c.speed+c.orient<.019)return;
+    if(state.atmosphere[3]===0&&state.phase>=1&&state.phase<3)return;
+    for(let i=0;i<4;i++){
+      const k=i<2?-1:1,l=i%2?1:-1;
+      if(landing){
+        if(c.landed&(1<<i))continue;
+      }else if(stridePhase(c.step,k,l)>=stridePhase(c.previousStep,k,l))continue;
+      const {foot:[x,y,z]}=pawPose(c,k,l,time);
+      if(z>.00735)continue;
+      if(landing)c.landed|=1<<i;
+      const r=hypot(x,y),winter=winterAt(state,x,y);
+      if(r<.205||r>.96||winter<.31)continue;
+      // 走回同一处时只让雪陷得更深，避免转身在原地盖出一团印子。
+      const recent=tracks.findLast(pt=>time-pt.born<2.5&&(x-pt.x)**2+(y-pt.y)**2<.014**2);
+      if(recent&&!landing)continue;
+      const force=landing?(c.jump?1.31:1.1):.53+.32*c.walk;
+      tracks=tracks.slice(1-maxTracks);
+      tracks.push({x,y,angle:c.face,born:time,cat:c.id,foot:i,depth:force*winter,landing:!!landing});
+    }
+  }
+  function tick(dt,hand,omega,state){
     time+=dt;
     const [a,b]=pair;
-    if(toy&&time>=toy.until)toy=null;
+    const ax=a.x,ay=a.y,bx=b.x,by=b.y;
+    if(toy&&time>=toy.until)clearToy();
     playTick(dt);
     const across=c=>c.y*cos(hand)-c.x*sin(hand);
     a.yielding=b.yielding=false;
@@ -444,6 +480,7 @@ function createCats(seed=Math.random()*4294967296){
         c.x+=dt*c.speed*cos(c.face);c.y+=dt*c.speed*sin(c.face);
       }
       const travel=lifted||c.jump?0:(alert?c.orient:c.speed)+.023*Math.abs(c.turn);
+      c.previousStep=c.step;
       c.step=fract(c.step+travel*dt/.086);
       soften('walk',clamp(travel/.049),10);
     }
@@ -456,14 +493,22 @@ function createCats(seed=Math.random()*4294967296){
     }
     for(const c of pair)if(!c.held&&!c.drop&&(radius(c)<.257||radius(c)>.929))
       Object.assign(c,onDial(c,.257,.929));
+    a.vx=(a.x-ax)/dt;a.vy=(a.y-ay)/dt;
+    b.vx=(b.x-bx)/dt;b.vy=(b.y-by)/dt;
+    for(const c of pair)recordSnowTracks(state,c);
   }
   function advanceCats(dt,state){
     const hand=state.hand*tau;
+    groundState=state;
     ahead=state.ahead;
     if(lastHand===undefined)lastHand=hand;
     const delta=turnAngle(hand-lastHand),n=Math.ceil(dt*90);
-    for(let i=1;i<=n;i++)tick(dt/n,lastHand+delta*i/n,max(0,delta/dt));
+    for(let i=1;i<=n;i++)tick(dt/n,lastHand+delta*i/n,max(0,delta/dt),state);
     lastHand=hand;
+    if(tracks.length&&state.atmosphere[3]===0&&state.pinned[3]===0)tracks=[];
+    if(tracks.length&&time-tracks[0].born>=trackLifetime)
+      tracks=tracks.filter(pt=>time-pt.born<trackLifetime);
+    state.tracks=tracks;state.trackTime=time;
     return pair.map(c=>{
       const ground=snowLevel(state,c.x,c.y);
       c.ground=lerp(c.ground??ground,ground,1-Math.exp(-dt/.16));
@@ -471,15 +516,21 @@ function createCats(seed=Math.random()*4294967296){
         catchBlend:c.caught?1-smooth((time-c.caught.at)/catchTime):0,
         meeting:!!meeting,z:c.ground+c.arc+c.lift,signalAge:time-c.signalAt,
         lure:toy?.id===c.id&&!toy.kind?toy:null,
-        prop:toy?.kind&&toy.id===c.id?{...toy,z:snowLevel(state,toy.x,toy.y)}:null,
+        prop:toy?.kind&&toy.id===c.id?{...toy,body:undefined,fall:toy.body.z,z:snowLevel(state,toy.x,toy.y)}:null,
         blink:max(pulse(time-c.blinkAt,0,.095,.15,.32),c.rub,.55*c.compress,.98*c.pet)};
     });
   }
   advanceCats.input=input;
   // 播放器只在分段存档时复制数值状态，避免保存每一帧的网格。
-  advanceCats.snapshot=()=>({seed,time,lastHand,meeting,cool,seek,hover,toy,focus,reunion,pair});
+  advanceCats.snapshot=()=>{
+    const savedToy=toy?{...toy,body:undefined}:null;
+    return {seed,time,lastHand,meeting,cool,seek,hover,toy:savedToy,focus,reunion,pair,
+      tracks,physics:physics.snapshot()};
+  };
   advanceCats.restore=(s,state)=>{
     ({seed,time,lastHand,meeting,cool,seek,hover,toy,focus,reunion}=s);
+    tracks=s.tracks||[];physics.restore(s.physics||{});
+    if(toy?.bodyId)toy.body=physics.bodies.find(body=>body.id===toy.bodyId)||null;
     pair[0]=s.pair[0];pair[1]=s.pair[1];
     return advanceCats(0,state);
   };

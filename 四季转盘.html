@@ -118,7 +118,16 @@ vec2 plane(vec2 q,float z){
   float y=(q.y*(1.-z*a/d)+b*z)/(a+q.y*b/d);
   return vec2(q.x*(1.-(b*y+a*z)/d),y);
 }
-float snow(vec2 p){return .033+.022*(n(p*9.)-.5)+.010*(n(p*28.)-.5);}
+// 低频雪丘与 seasons.js 共享，细小的风纹只改变表面光照。
+float snow(vec2 p){
+  return .034+.005*sin(9.*p.x+4.*p.y)*cos(8.*p.y-2.*p.x)
+    +.0028*cos(17.*p.y-7.*p.x+sin(11.*p.x))
+    +.0016*sin(28.*p.x+16.*p.y)+.009*smoothstep(.83,.982,length(p));
+}
+vec2 corner(int j){
+  return vec2((j==0||j==3||j==5)?-1.:1.,(j<2||j==3)?-1.:1.);
+}
+mat2 rotate2(float r){return mat2(cos(r),sin(r),-sin(r),cos(r));}
 float shade(vec2 p){
  float k=1.;
  for(int j=0;j<2;j++){
@@ -133,7 +142,6 @@ float shade(vec2 p){
  vec2 delta=p-plaything.xy;
  return k*(1.-plaything.z*.54*exp(-dot(delta,delta)*950.));
 }
-
 // 每个位置沿指针走过的方向渐变。四季共用周期权重，整圈首尾和一阶导数相接。
 vec4 seasons(vec2 p){
  float theta=fract(ang(p)/tau-zeroAngle);
@@ -170,15 +178,17 @@ void main(){
 plate:`
 in vec2 uv;
 out vec4 frag;
-uniform sampler2D sky;
+uniform sampler2D sky,imprints;
 vec3 brass=vec3(.93,.796,.55);
 void main(){
  vec2 q=((uv-.5)/fit*vec2(800.,-450.)+vec2(10,15)+frameShift)/f;
- if(q.y < -.65 || q.y > .84 || abs(q.x)>1.13){frag=vec4(texture(sky,uv).rgb+skyHue()*(1.-.6*length(uv-vec2(.49,.45))),1.);return;}
+ gl_FragDepth=.97;
+ vec3 c=texture(sky,uv).rgb*(1.-.46*atmosphere.w)+skyHue()*(1.-.6*length(uv-vec2(.49,.45)));
+ if(q.y < -.65 || q.y > .84 || abs(q.x)>1.13){frag=vec4(c,1.);return;}
  vec2 p=plane(q,0.);
  float r=length(p), dir=ang(p);
- vec3 c=texture(sky,uv).rgb+skyHue()*(1.-.6*length(uv-vec2(.49,.45)));
  if(r<1.017){
+    gl_FragDepth=.5-.275*depth(vec3(p,0.));
     float g=.5+.5*sin(880.*r);
     float k=pow(abs(sin(dir*2.+.2)),12.);
     c=vec3(.014,.015,.021)+vec3(.009*g+.031*k*(.6+g)+.012*cos(r*101.));
@@ -190,16 +200,40 @@ void main(){
     if(r<.985) c=mix(c,under/max(.001,1.-s.w),1.-s.w);
     c*=.5+.5*smoothstep(.17,.28,r);
  } else if(length(plane(q,-.075))<1.017) c=vec3(.003,.003,.006);
- if(phase<1.||phase>=3.||pinned.w>0.){
-    vec2 w=plane(q,.033);w=plane(q,snow(w));
+ if(((phase<1.||phase>=3.)&&autoWeight>0.||pinned.w>0.)&&r<1.16){
+    vec2 w=plane(q,.034);
+    float h=snow(w);
+    w=plane(q,h);h=snow(w);w=plane(q,h);
     float rad=length(w);
-    vec3 ice=vec3(.65,.708,.819)+.113*(fb(42.*w)-.5)+.084*(n(w*7.)-.5)+.035*w.x;
-    ice*=.68+.32*smoothstep(.17,.28,rad);
-    ice*=shade(w);
-    ice*=1.-.46*smoothstep(.936,1.,rad);
     float sn=seasons(w).w;
-    if(rad<.991) c=mix(c,ice,sn);
-    if(r>.954 && r<1. && rad>=.991) c+=vec3(.32,.335,.39)*sn*smoothstep(.954,.982,r);
+    vec2 tUV=.5+.5*w;
+    vec2 mark=textureLod(imprints,tUV,0.).rg;
+    float layer=h-.0032*mark.r+.0009*mark.g;
+    // 用风吹起的波纹和爪印共同重建表面法线。光从左上方掠过。
+    float wave=n(w*vec2(13.,34.)+2.*sin(w.y*8.-w.x*4.))-.5;
+    float grain=n(w*135.)-.5;
+    vec3 point=vec3(w,layer+.0025*wave+.00030*grain);
+    vec3 N=normalize(cross(dFdy(point),dFdx(point)));
+    float sun=clamp(.50+1.43*dot(N,vec3(-.74,-.62,.0)),0.,1.);
+    vec3 ice=mix(vec3(.413,.515,.693),vec3(.868,.914,.97),sun);
+    ice+=.049*(fb(21.*w)-.5)+.018*grain+.013*wave;
+    ice+=vec3(.005,.013,.028)*smoothstep(.14,.87,rad);
+    ice-=vec3(.082,.075,.062)*smoothstep(.32,.95,rad)*(.5+.5*sin(dir*3.+.52));
+    ice+=vec3(.18,.19,.22)*smoothstep(.955,1.,hash(floor(w*444.)))*sun;
+    ice=mix(ice,vec3(.241,.346,.521),mark.r*.55);
+    ice+=vec3(.09,.095,.083)*mark.g;
+    ice*=.59+.41*smoothstep(.17,.25,rad);
+    ice*=shade(w);
+    float rim=.976+.012*(n(w*29.)-.5)+.006*(n(w*63.)-.5);
+    ice*=1.-.19*smoothstep(.938,rim,rad);
+    if(rad<rim){
+      c=mix(c,ice,sn);
+      gl_FragDepth=mix(gl_FragDepth,.5-.275*depth(vec3(w,layer)),sn);
+    }else if(r>.915&&r<.979){
+      float wall=1.-smoothstep(0.,.061,rad-rim);
+      vec3 edge=mix(vec3(.18,.246,.37),vec3(.436,.548,.717),wall);
+      c=mix(c,edge*(.84+.17*n(p*76.)),sn*smoothstep(.915,.947,r));
+    }
  }
  vec2 h=plane(q,.055);
  float m=length(h), k=.50+.39*pow(abs(sin(ang(h)-.6)),4.);
@@ -222,13 +256,14 @@ void main(){
  float r=sqrt(.034+.93*hash(key)),phi=hash(key+77.33)*tau;
  vec2 e=vec2(cos(phi),sin(phi)),p=r*e;
  vec4 s=seasons(p);
- if(s.x+s.y+s.z<.011){gl_Position=vec4(2.,2.,2.,1.);return;}
+ if(s.w>.997){gl_Position=vec4(2.,2.,2.,1.);return;}
  float h=hash(key+8.97), l=hash(key+72.63),o=hash(key+46.2);
  float w=n(4.*p+vec2(-.67*t,.23*t))-.5;
  float w2=n(p*vec2(7.,4.)+vec2(.81*t,-.37*t))-.5;
  float billow=.5*sin(12.*p.x+5.*p.y+3.*w2-t*1.92)+.5*cos(10.*p.y+2.*p.x+t*2.14+5.*w);
- float k=s.z;
+ float k=s.z,winter=s.w;
  vec2 wind=mix(vec2(.018*w+.009*billow,.019*w2),.039*vec2(w2*1.9+billow,w*1.8-billow*.64)+.029*vec2(-p.y,p.x),k);
+ wind=mix(wind,.012*vec2(sin(t*.23+p.y*11.),cos(t*.19+p.x*13.)),winter);
  float flatten=1.;
  for(int i=0;i<2;i++){
     vec2 d0=p-cat[i].xy;
@@ -241,14 +276,14 @@ void main(){
  float offset=dot(p,vec2(-sin(spin*tau),cos(spin*tau)));
  flatten*=1.-.47*smoothstep(.18,.28,shaft)*exp(-offset*offset*510.);
  float len=(.63+.65*h)*dot(s.xyz,vec3(.043,.067,.077))*(1.+.38*w+.13*billow)*max(.10,flatten);
- vec2 tilt=wind+vec2(l-.5,o-.5)*(.017+.033*k);
+ vec2 tilt=wind+vec2(l-.5,o-.5)*(.017+.033*k+.010*winter);
  float v=j<2?0.:(j==4?1.:.55);
  float side=j==4?0.:(j%2==0?1.:-1.);
  float width=bladeWidth*(.00118+.00045*l)*(1.-.8*v);
  len*=.55+.45*smoothstep(.196,.255,r);tilt*=smoothstep(.186,.256,r);
  vec3 pos= vec3(p+tilt*v*v*sat(len*23.),len*v);
  pos.x+=side*width;
- pos.z+=s.w*.032;
+ pos.z+=s.w*.027;
  if(length(pos.xy)<.189)pos.z=-.006;
  float light=(.70+.46*l+.27*o)*(.52+.54*v)*(.83+.32*smoothstep(.18,.46,r));
  light*=1.-.28*smoothstep(.83,1.,r);
@@ -258,8 +293,11 @@ void main(){
  vec3 summer=mix(vec3(.103,.20,.039),vec3(.23,.355,.070),h);
  vec3 wheat=mix(vec3(.354,.202,.099),vec3(.766,.544,.282),h);
  wheat*=.91+.09*billow+.09*w;
- color=(s.x*green+s.y*summer+s.z*wheat)/max(.1,s.x+s.y+s.z)*light;
- color=mix(color,vec3(.76,.81,.92)*(.83+.27*l),s.w);
+ vec3 snowGrass=mix(vec3(.29,.37,.43),vec3(.73,.80,.87),h);
+ color=(s.x*green+s.y*summer+s.z*wheat+s.w*snowGrass)/max(.1,s.x+s.y+s.z+s.w)*light;
+ float fallen=smoothstep(.56,.84,n(p*vec2(18.,13.)+vec2(t*.04,-t*.03)))*s.z;
+ color=mix(color,vec3(.79,.28,.075)*(.72+.28*l),fallen*(.18+.22*o));
+ color=mix(color,vec3(.74,.81,.88)*(.72+.22*l),s.w*.22);
  float edge=abs(fract(spin-phi/tau+.5)-.5);
  color+=autoWeight*vec3(.28,.226,.077)*exp(-edge*37.)*v*(1.-k);
  gl_Position=screen(pos);
@@ -286,21 +324,14 @@ void main(){
    p+=vec2(.011*wave,.009*cos(t*2.+r*4.));
    c=vec3(.97,1.,.88)*(.56+.52*w+.18*wave);
    width=.00132*k*(.43+seed);
- } else if(i<14500){
+ } else if(i<10100){
    float up=fract(seed+.20*t);
    p+=vec2(-p.y,p.x)*(.28*up)+vec2(.024*sin(t*3.+phi),.012*cos(t*4.+phi));
    z=.035+.35*up*(.55+w*.65);
    width=.00112*s.z*(.55+w)*smoothstep(0.,.08,up)*(1.-smoothstep(.6,1.,up));
    rot=t*(3.+l*6.)+phi*3.; stretch=1.6+1.55*seed;
    c=vec3(1.,.77+.18*l,.47+.27*l)*(.81+.16*sin(rot));
- } else if(i<23000){
-   float fall=fract(w-t*(.28+.17*l));
-   p*=1.18;
-   p+=.075*vec2(sin(t*1.5+seed*52.),cos(t+phi*7.));
-   z=.027+fall*(.35+.4*seed);
-   width=.00146*(.44+seed)*s.w*smoothstep(0.,.12,fall)*(1.-smoothstep(.78,1.,fall));
-   c=vec3(.86,.91,1.)*(.64+.65*l);
- }else{
+ } else {
    p*=.94;
    z=.045+seed*.29+.055*cos(t*1.7+phi);
    p+=.04*vec2(sin(t*1.5+phi),cos(t*1.2+seed));
@@ -321,6 +352,273 @@ void main(){
  vec2 dx=mat2(cos(rot),sin(rot),-sin(rot),cos(rot))*(v*vec2(stretch,1.));
  q.xy+=dx*width*fit*vec2(.72,1.27)/(1.+q.z*.5);
  gl_Position=q;color=c;
+}
+`,
+ears:`
+// 四段柔软的秆、交错的籽粒与细芒。少数靠盘沿生长的麦穗会留到冬天。
+out vec2 grainUV;
+flat out vec3 grainTint;
+flat out float kind;
+void main(){
+  int i=gl_InstanceID,j=gl_VertexID/6;
+  vec2 v=corner(gl_VertexID%6);
+  vec2 key=vec2(i%59,i/59)+2.14;
+  float u=hash(key),l=hash(key+1.8),m=hash(key+21.8),h=hash(key+34.5);
+  float r=sqrt(.052+.837*m),phi=tau*u;
+  if(i<168){
+    // 露出积雪的是疏密不同的小簇，盘心保留两只猫的活动空间。
+    float clump=float(i/7);
+    float a0=hash(vec2(clump,44.17));
+    phi=clump*2.39996+.53*a0+.059*(l-.5);
+    r=.777+.169*a0+.047*(m-.5);
+  }
+  vec2 root=r*vec2(cos(phi),sin(phi));
+  vec4 s=seasons(root);
+  float fall=s.z,frost=i<168?s.w:0.,amount=fall+frost;
+  if(amount<.003){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float ice=frost/amount;
+  float wave=n(root*4.+vec2(-.67*t,.23*t))-.5;
+  float swell=n(root*vec2(7.,4.)+vec2(.81*t,-.37*t))-.5;
+  float wind=.5*sin(12.*root.x+5.*root.y+3.*swell-t*1.92)+.5*cos(10.*root.y+2.*root.x+t*2.14+5.*wave);
+  vec2 tilt=.036*vec2(1.9*swell+wind,1.8*wave-.64*wind)+.026*vec2(-root.y,root.x);
+  tilt=mix(tilt,vec2(.003*cos(.61*t+phi),.002*sin(.58*t+phi)),ice);
+  tilt+=vec2(l-.5,h-.5)*.036;
+  float lift=1.;
+  for(int k=0;k<2;k++){
+    vec2 delta=root-cat[k].xy;
+    float nearCat=exp(-dot(delta,delta)*93.-cat[k].z*6.);
+    tilt+=delta*nearCat*.92;lift-=nearCat*1.21;
+  }
+  vec2 hand=vec2(cos(spin*tau),sin(spin*tau));
+  float gap=length(root-hand*max(0.,dot(hand,root)));
+  lift*=.40+.60*smoothstep(.01,.09,gap);
+  lift*=1.-.86*plaything.z*(1.-smoothstep(.02,.084,distance(root,plaything.xy)));
+  float height=mix((.081+.048*h)*(1.+wave*.29+.14*wind),.014+.044*h,ice);
+  height*=amount*max(.048,lift);
+  float scale=amount*max(.1,lift)*mix(.75+.35*m,.66+.18*m,ice);
+  float z0=frost*(snow(root)-.004);
+  tilt*=amount*max(.17,lift);
+  float pos,offset=0.;
+  kind=0.;
+  if(j<4){
+    pos=(float(j)+.5+.5*v.y)*.25;
+    offset=v.x*.00119*scale*(1.-pos*.48);
+  }else if(j<13){
+    kind=1.;
+    float k=float(j-4),side=(j%2==0)?-1.:1.;
+    pos=.706+.0319*k+.059*v.y;
+    offset=scale*(side*(.0031+.0019*v.y)+v.x*.00254)*(1.-.027*k);
+  }else{
+    pos=1.+.072*(v.y+1.);offset=.00062*v.x*scale;
+  }
+  vec3 p=vec3(root+tilt*pos*pos+vec2(offset,.26*offset),z0+height*pos);
+  float light=(.72+.27*m+.11*wind)*(.70+.30*shade(root));
+  vec3 straw=mix(vec3(.445,.24,.069),vec3(.79,.557,.245),pos);
+  vec3 grain=mix(vec3(.77,.408,.121),vec3(1.,.812,.44),l);
+  vec3 frozen=mix(vec3(.38,.288,.208),vec3(.661,.507,.33),h);
+  if(kind>.5)frozen=mix(frozen,vec3(.87,.919,1.),smoothstep(.71,.90,pos-.22*m));
+  grainTint=mix(mix(straw,grain,kind),frozen,ice)*light;
+  grainUV=v;gl_Position=screen(p);
+}
+`,
+grain:`
+in vec2 grainUV;
+flat in vec3 grainTint;
+flat in float kind;
+out vec4 frag;
+void main(){
+  float shade0=1.;
+  if(kind>.5){
+    vec2 p=grainUV;
+    p.x*=1.+.24*p.y;
+    if(dot(p,p)>1.)discard;
+    shade0=1.07-.20*p.x+.12*p.y-.15*dot(p,p);
+  }
+  frag=vec4(grainTint*shade0,1.);
+}
+`,
+leaves:`
+// 叶片沿中脉分成两翼，六段曲率同时控制卷边和翻动。
+out vec2 leafUV;
+flat out vec3 leafTint;
+void main(){
+  int i=gl_InstanceID,j=gl_VertexID/6;
+  vec2 key=vec2(i%49,i/49)+9.81,v=corner(gl_VertexID%6);
+  float x=(float(j/2)+.5+.5*v.x)/3.-1.;
+  float y=(j%2==0)?(.5*v.y-.5):(.5*v.y+.5);
+  float hue=hash(key+2.9),seed=hash(key+7.3),scale=hash(key+11.71);
+  bool flying=i<42;
+  float u=flying?fract(seed+t*(.129+.084*scale)):1.;
+  float airborne=1.-smoothstep(.58,.88,u);
+  float fade=smoothstep(.0,.12,u)*(flying?1.-smoothstep(.918,1.,u):1.);
+  float phi=tau*hash(key),r=sqrt(.066+.82*hash(key+1.5));
+  float sway=t*2.8+phi*8.+seed*18.;
+  vec2 root=r*vec2(cos(phi),sin(phi));
+  vec2 drift=vec2(.071*sin(sway)+.081*cos(phi*2.6),.055*cos(.74*sway));
+  root+=airborne*drift+.007*vec2(sin(sway),cos(.73*sway+phi));
+  float s=seasons(root).z;
+  if(s<.001){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec2 ray=vec2(cos(spin*tau),sin(spin*tau));
+  float bend=.54+.46*smoothstep(.0,.053,length(root-ray*max(0.,dot(root,ray))));
+  for(int k=0;k<2;k++){
+    float gap=distance(root,cat[k].xy);
+    bend*=.14+.86*smoothstep(.03,.139,gap);
+    fade*=smoothstep(.048,.121,gap);
+  }
+  float height=(.060+.036*hue)*bend*s;
+  height+=.58*(.6+.5*hue)*max(0.,.86-u)+.028*sin(sway)*airborne;
+  float turn=seed*35.+.08*sin(sway)+airborne*(2.18*u+sin(.51*sway));
+  float roll=.17*sin(sway)+airborne*(7.9*u+phi);
+  float len=(.009+.015*scale)*fade*s;
+  float wide=.58*(1.-x*x)*(.82-.23*x)*y;
+  vec2 off=rotate2(turn)*vec2(x,wide*cos(roll)+.13*x*x);
+  float curl=.244*x*x+.23*abs(wide)+.13*x*y+wide*sin(roll);
+  vec3 pos=vec3(root+len*off,height+len*curl);
+  vec3 russet=mix(vec3(.60,.127,.035),vec3(.977,.437,.096),smoothstep(.0,.54,hue));
+  vec3 color=mix(russet,vec3(1.,.743,.188),smoothstep(.54,1.,hue));
+  leafTint=color*(.83+.18*seed+.11*sin(turn)+.12*airborne)*(.72+.28*shade(root));
+  leafUV=vec2(x,y);
+  gl_Position=screen(pos);
+}
+`,
+veins:`
+in vec2 leafUV;
+flat in vec3 leafTint;
+out vec4 frag;
+void main(){
+  vec2 p=leafUV;
+  float side=abs(p.y);
+  float v=fract(2.55*p.x-1.02*side);
+  float center=1.-smoothstep(.01,.13,side);
+  float vein=1.-smoothstep(.01,.12,abs(v-.5));
+  if(side>.84+.14*v)discard;
+  vec3 col=leafTint*(.93-.16*p.y+.073*vein+.084*center);
+  frag=vec4(col+vec3(.17,.119,.031)*center,1.);
+}
+`,
+snowfall:`
+// 同一时刻可直接重建每片雪的位置，拖动进度时无需从头模拟。
+uniform float seconds;
+uniform vec4 stepDust[16];
+out vec2 flakeUV;
+flat out vec4 flake; // 透明度、晶枝清晰度、失焦量、色温
+void main(){
+  int i=gl_InstanceID;
+  vec2 key=vec2(i%97,i/97)+41.3;
+  float mass=hash(key+2.4),seed=hash(key+5.7),phi=tau*hash(key+7.7);
+  float alpha,size,detail,blur,rotation,tilt,z;
+  vec2 p;
+  if(i<160){
+    // 软雪在爪垫边缘被挤起，以短抛物线落回表面。
+    vec4 hit=stepDust[i/10];
+    float age=hit.z-.025*seed;
+    float impulse=(.062+.101*mass)*hit.w;
+    float life=2.*impulse/.93;
+    if(hit.w<=0.||age<0.||age>=life){gl_Position=vec4(2.);return;}
+    p=hit.xy+vec2(cos(phi),sin(phi))*(.008+(.028+.121*seed)*age);
+    z=snow(p)+.002+impulse*age-.465*age*age;
+    alpha=.88*(1.-smoothstep(.42,1.,age/life))*seasons(p).w;
+    size=.0018+.0027*seed;
+    rotation=phi;tilt=1.;blur=.26;detail=0.;
+  }else{
+    bool farAway=i<760;
+    bool nearEye=i>=1510;
+    // 终端速度受片径和迎风面积影响。仅在完全隐去后更换落点。
+    float ceiling=farAway?.63+.36*mass:nearEye?1.31+.14*mass:.84+.47*mass;
+    float speed=(.063+.048*seed+.021*mass)*(farAway?.84:nearEye?1.07:1.);
+    float travel=seconds*speed/ceiling+hash(key+9.1);
+    float u=fract(travel);
+    vec2 drop=key+vec2(17.3,32.71)*mod(floor(travel),127.);
+    float x=hash(drop)*2.-1.,y=hash(drop+13.2);
+    p=farAway?vec2(x*1.82,-1.56+.89*y):
+      nearEye?vec2(x*1.24,.64+.77*y):vec2(x*1.43,-.91+1.97*y);
+    float breeze=.29*seconds+1.67*p.y+.53*p.x;
+    float flutter=(.86+.72*mass)*seconds+phi;
+    // 一阵风一起带动相邻雪片，单片的侧摆与翻转保留各自相位。
+    p+=vec2(.105*sin(breeze)+.036*sin(.65*breeze+1.5*p.y)+.024*sin(flutter),
+            .037*cos(breeze*1.22)+.016*cos(flutter*.83));
+    float snowMix=seasons(p).w,over=1.-smoothstep(.98,1.16,length(p));
+    float weight=mix(atmosphere.w,snowMix,over);
+    if(weight<.0005){gl_Position=vec4(2.);return;}
+    float height=(1.-u)*ceiling;
+    z=snow(p)+height*(1.+.014*sin(flutter)*smoothstep(.0,.24,u));
+    float fades=smoothstep(0.,.13,u)*(1.-smoothstep(mix(.81,.955,over),1.,u));
+    float turn=cos(.84*flutter+.52*sin(breeze));
+    float area=.48+.52*abs(turn);
+    rotation=phi+seconds*(.17+.45*mass)*(seed<.5?1.:-1.)+.29*sin(flutter);
+    float big=mass*mass;
+    size=(farAway?.0026+.0028*big:nearEye?.006+.010*big:.0032+.0045*big);
+    detail=nearEye?smoothstep(.12,.78,big):.45*smoothstep(.55,1.,big);
+    blur=nearEye&&seed<.36?.89:farAway?.31:.10;
+    tilt=mix(.61+.39*area,1.,blur);
+    alpha=weight*fades*(.70+.30*area)*(farAway?.49:nearEye?.84:.76);
+    if(nearEye&&seed<.36){alpha*=.27;size*=1.68;detail=0.;}
+  }
+  vec4 q=screen(vec3(p,z));
+  if(i>=160){
+    // 只在小猫轮廓前方压低不透明度，保留脸和耳尖。
+    for(int j=0;j<2;j++){
+      vec2 delta=(q.xy-screen(vec3(cat[j].xy,cat[j].z+.059)).xy)/fit;
+      alpha*=mix(.085,1.,smoothstep(.037,.104,length(delta*vec2(1.,.5625))));
+    }
+  }
+  vec2 uv=corner(gl_VertexID);
+  vec2 delta=rotate2(rotation)*(uv*vec2(1.,tilt));
+  q.xy+=delta*size*fit*vec2(.70,1.244444)/(1.-depth(vec3(p,z))/d);
+  gl_Position=q;
+  flakeUV=uv;
+  flake=vec4(alpha,detail,blur,seed);
+}
+`,
+crystal:`
+in vec2 flakeUV;
+flat in vec4 flake;
+out vec4 frag;
+void main(){
+  float r=length(flakeUV);
+  float blur=flake.z;
+  float aa=clamp(fwidth(r)*.65,.022,.46);
+  float soft=exp(-(4.1-1.7*blur)*r*r)*(1.-smoothstep(.67,1.,r));
+  float core=1.-smoothstep(.36-aa,.48+aa,r);
+  float body=mix(.62*core+.38*soft,soft,blur);
+  if(flake.y>.001){
+    // 将六个扇区折叠到一根晶枝，中心和两级侧枝各自抗锯齿。
+    vec2 v=abs(flakeUV);
+    if(v.y>.57735*v.x)v=abs(vec2(dot(v,vec2(.5,.8660254)),dot(v,vec2(-.8660254,.5))));
+    float twig=min(abs(v.x-.32-.72*v.y),abs(v.x-.57-.74*v.y)+.019);
+    float dist=min(v.y,max(twig,v.y-.232));
+    float arms=(1.-smoothstep(.026-aa*.66,.094+aa,dist))*(1.-smoothstep(.76,.96,r));
+    body=mix(body,min(1.,arms+.41*soft),flake.y);
+  }
+  vec3 ice=mix(vec3(.78,.881,1.),vec3(1.,.994,.95),.36+.62*flake.w);
+  frag=vec4(ice,body*flake.x);
+}
+`,
+stamp:`
+in vec4 stamp;
+out vec2 padUV;
+flat out float pressure;
+void main(){
+  padUV=corner(gl_VertexID);
+  pressure=stamp.w;
+  gl_Position=vec4(stamp.xy+rotate2(stamp.z)*padUV*.015,0.,1.);
+}
+`,
+print:`
+in vec2 padUV;
+flat in float pressure;
+out vec4 frag;
+void main(){
+  vec2 p=vec2(padUV.x,abs(padUV.y));
+  // 分开的四枚趾垫与双叶掌垫。红通道储存压深，绿通道储存挤出的雪边。
+  float heel=length((p-vec2(-.235+.09*cos(7.*p.y),.11))/vec2(.32,.32));
+  float toes=min(length((p-vec2(.405,.152))/vec2(.202,.138)),
+                 length((p-vec2(.22,.453))/vec2(.176,.135)));
+  float r=min(heel,toes);
+  float pad=1.-smoothstep(.53,1.19,r);
+  float bank=smoothstep(.85,1.13,r)*(1.-smoothstep(1.14,1.66,r));
+  float base=1.-smoothstep(.38,.81,length(p));
+  frag=vec4(pressure*(.80*pad+.2*base),pressure*bank,0.,1.);
 }
 `,
 form:`
@@ -500,6 +798,7 @@ void main(){
  }else{
     col=base*(.776+.149*key+.036*sun+.27*bounce)+vec3(.043,.04,.025);
     col+=vec3(.048,.056,.065)*glint+vec3(.25,.21,.15)*rim*(.51+back)+vec3(.081,.064,.034)*gold;
+    col*=mix(vec3(1.),vec3(.80,.824,.87)+.13*key,atmosphere.w);
  }
  if(fluff>0.){
    float tip=strand.y,grain=strand.z;
@@ -647,9 +946,124 @@ function seasonClock(){
   return {advance,transition,snapshot,restore,spring(){transition(1);restarting=true},get held(){return held},get speed(){return seconds},
     slower(){seconds=seconds===24?36:seconds===36?48:24}};
 }
-function snowLevel(state,x,y){
+function winterAt(state,x,y){
+  if(!state.amount)return state.pinned[3];
   const az=fract(Math.atan2(y,x)/tau-state.zero);
-  return .033*(state.pinned[3]+state.amount*weightsAt(state.phase,az)[3]);
+  const v=(state.phase-.88*az+4)%4;
+  return state.pinned[3]+state.amount*(v<.12?1-smooth(v/.12):smooth((v-3)/.12));
+}
+function snowLevel(state,x,y){
+  const winter=winterAt(state,x,y);
+  if(!winter)return 0;
+  return winter*(.034+.005*sin(9*x+4*y)*cos(8*y-2*x)
+    +.0028*cos(17*y-7*x+sin(11*x))+.0016*sin(28*x+16*y)
+    +.009*smooth((hypot(x,y)-.83)/.152));
+}
+
+// 表盘半径为单位长度。角色提供运动学胶囊，玩具是可受力、弹跳、滚动的刚体。
+// z 表示物体底部离局部地面的高度。支撑平面随积雪改变，横向运动限制在盘中。
+function createPhysicsWorld(options={}){
+  const outer=options.outer??.942,inner=options.inner??.236;
+  const gravity=options.gravity??[0,0],down=options.down??1.96,damping=options.damping??.994;
+  const surfaces=options.surface??(()=>null);
+  let nextId=1,bodies=new Map();
+  function add(input={}){
+    const b={id:input.id??nextId++,x:input.x??0,y:input.y??0,z:input.z??0,
+      vx:input.vx??0,vy:input.vy??0,vz:input.vz??0,radius:input.radius??.02,
+      mass:input.mass??1,restitution:input.restitution??.72,
+      friction:input.friction??.18,static:!!input.static,roll:input.roll??0};
+    if(!(b.mass>0&&b.radius>0&&2*b.radius<outer-inner))throw RangeError('无效的刚体质量或半径');
+    nextId=max(nextId,b.id+1);bodies.set(b.id,b);return b;
+  }
+  function impulse(body,jx,jy,jz=0){
+    if(body.static)return;
+    body.vx+=jx/body.mass;body.vy+=jy/body.mass;body.vz+=jz/body.mass;
+  }
+  function contact(a,b,nx,ny,overlap){
+    const ia=a.static?0:1/a.mass,ib=b.static?0:1/b.mass,inv=ia+ib;
+    if(!inv)return;
+    const correction=overlap/inv;
+    a.x-=nx*correction*ia;a.y-=ny*correction*ia;
+    if(ib){b.x+=nx*correction*ib;b.y+=ny*correction*ib}
+    const vx=b.vx-a.vx,vy=b.vy-a.vy,normal=vx*nx+vy*ny;
+    if(normal>=0)return;
+    const j=-(1+min(a.restitution,b.restitution))*normal/inv;
+    const mu=Math.sqrt(a.friction*b.friction);
+    const tangent=max(-mu*j,min(mu*j,(vx*ny-vy*nx)/inv));
+    const jx=j*nx-tangent*ny,jy=j*ny+tangent*nx;
+    impulse(a,-jx,-jy);impulse(b,jx,jy);
+  }
+  const rim={static:true,vx:0,vy:0,friction:.18,restitution:.92};
+  function boundary(b){
+    const r=hypot(b.x,b.y),low=inner?inner+b.radius:0,high=outer-b.radius;
+    if(r>=low&&r<=high)return;
+    const nx=r>1e-8?b.x/r:1,ny=r>1e-8?b.y/r:0;
+    if(r<low)contact(b,rim,-nx,-ny,low-r);
+    else contact(b,rim,nx,ny,r-high);
+  }
+  // 最近点在胶囊轴线上的投影使球能沿猫咪的侧身滚开，侧向摩擦受法向冲量限制。
+  function collide(a,b){
+    if(a.static&&b.static||a.z>=b.z+(b.height??2*b.radius)||b.z>=a.z+2*a.radius)return;
+    let dx=b.x-a.x,dy=b.y-a.y;
+    if(b.half){
+      const along=max(-b.half,min(b.half,dx*b.fx+dy*b.fy));
+      dx-=along*b.fx;dy-=along*b.fy;
+    }
+    const rr=a.radius+b.radius,sq=dx*dx+dy*dy;
+    if(sq>=rr*rr)return;
+    const d=Math.sqrt(sq);
+    contact(a,b,d>1e-8?dx/d:1,d>1e-8?dy/d:0,rr-d);
+  }
+  function integrate(b,dt){
+    const material=surfaces(b);
+    b.vx+=gravity[0]*dt;b.vy+=gravity[1]*dt;
+    b.vz-=down*dt;b.z+=b.vz*dt;
+    if(b.z<=0){
+      b.z=0;
+      b.vz=b.vz<-.075?-b.vz*(material?.bounce??.28):0;
+    }
+    const speed=hypot(b.vx,b.vy),ground=b.z===0;
+    const drag=ground?(material?.damping??damping):.999;
+    const rolling=ground?(material?.rolling??0):0;
+    const ratio=max(0,Math.pow(drag,dt*60)-rolling*dt/max(speed,1e-8));
+    b.vx*=ratio;b.vy*=ratio;
+    b.x+=b.vx*dt;b.y+=b.vy*dt;
+    // 空中也保留拨动产生的角动量，落地后再由滚动阻力逐渐衰减。
+    b.roll+=speed*ratio*dt/b.radius*(ground?1:.18);
+  }
+  function step(dt,colliders=[]){
+    if(!Number.isFinite(dt)||dt<=0||!bodies.size)return;
+    const list=[...bodies.values()];
+    // 在帧率很低或快速拨球时也让单步位移小于半径的一半。
+    let count=Math.ceil(dt*180);
+    for(const b of list)if(!b.static)count=max(count,Math.ceil(2*dt*hypot(b.vx,b.vy)/b.radius));
+    for(let n=0;n<count;n++){
+      for(const b of list)if(!b.static)integrate(b,dt/count);
+      for(let k=0;k<3;k++){
+        for(let i=0;i<list.length;i++){
+          const a=list[i];
+          for(let j=i+1;j<list.length;j++)collide(a,list[j]);
+          if(a.static)continue;
+          for(const p of colliders)collide(a,p);
+          boundary(a);
+        }
+      }
+    }
+  }
+  function remove(id){bodies.delete(typeof id==='object'?id.id:id)}
+  function clear(){bodies.clear()}
+  function snapshot(){return {nextId,bodies:[...bodies.values()].map(b=>({...b}))}}
+  function restore(state){
+    nextId=state?.nextId??1;bodies=new Map((state?.bodies||[]).map(b=>[b.id,{...b}]));
+    return [...bodies.values()];
+  }
+  return {add,remove,clear,step,impulse,snapshot,restore,get bodies(){return [...bodies.values()]}};
+}
+
+// 给定落地时间反解初速度，松手过早也不会突然先向上窜高。
+function releaseHeight(start,age,duration){
+  const u=clamp(age/duration);
+  return (1-u)*(start+1.35*duration*duration*u);
 }
 
 // 表盘坐标以盘半径为 1，角度沿指针运动方向增加。种子用于回放和测试。
@@ -664,6 +1078,8 @@ function glideTime(u,edge){
   return u<.5?k:1-k;
 }
 const gatherTime=.36,settleTime=.43,catchTime=.23;
+const maxTracks=384,trackLifetime=32;
+const stridePhase=(step,k,l)=>fract(step+(k<0?.5:0)+(l>0?.23:0));
 const polar=(r,a)=>({x:r*cos(a),y:r*sin(a)});
 const azimuth=p=>Math.atan2(p.y,p.x);
 const radius=p=>hypot(p.x,p.y);
@@ -677,6 +1093,12 @@ function createCats(seed=Math.random()*4294967296){
     return lerp(lo,hi,seed/4294967296);
   }
   let time=0,lastHand,meeting=null,cool=0,seek=0,hover=null,toy=null,ahead,focus=0,reunion=false;
+  let groundState;
+  const physics=createPhysicsWorld({outer:.942,inner:.236,surface(b){
+    const snow=winterAt(groundState,b.x,b.y);
+    return {damping:lerp(.994,.988,snow),rolling:lerp(.018,.047,snow),bounce:lerp(.37,.17,snow)};
+  }});
+  let tracks=[];
   const pair=[0,1].map(j=>({
     x:j?.308:-.087,y:j?.55:.592,face:j?PI-.1:-.1,id:j,
     target:{x:.11,y:.57},pace:random(.083,.108),speed:0,step:random(),turn:0,
@@ -684,7 +1106,8 @@ function createCats(seed=Math.random()*4294967296){
     compress:0,stretch:0,walk:0,lean:0,jump:null,watch:null,lock:0,blinkAt:random(1,4),
     recent:[],bend:j?1:-1,patience:random(5.3,6.4),stress:0,madTill:0,anger:0,
     petTill:0,pet:0,lift:0,held:null,drop:null,caught:null,swing:0,notice:0,signal:0,signalAt:-9,
-    flightPhase:0,leapPhase:-1,leadPaw:j?1:-1,attention:0,bite:0,swatAt:-10,stalk:0,ready:0,ear:0,orient:0,glance:0
+    flightPhase:0,leapPhase:-1,leadPaw:j?1:-1,attention:0,bite:0,swatAt:-10,stalk:0,ready:0,ear:0,orient:0,glance:0,
+    previousStep:0,landed:0,vx:0,vy:0
   }));
   function wander(c,other,leaving=false){
     // 按面积采样，从一组候选落点中偏向新区域，同时保留短距离闲逛。
@@ -714,26 +1137,28 @@ function createCats(seed=Math.random()*4294967296){
     cool=max(cool,time+1.9);seek=max(seek,time+5);
   }
   function signal(c,kind){c.signal=kind;c.signalAt=time}
+  function clearToy(){if(toy?.body)physics.remove(toy.body);toy=null}
   function annoy(c,value){
     c.stress+=value;
     if(c.stress<c.patience)return false;
     c.stress=0;c.madTill=time+random(5.4,7.4);c.petTill=0;
-    if(toy?.id===c.id)toy=null;
+    if(toy?.id===c.id)clearToy();
     interrupt();wander(c,pair[1-c.id],true);signal(c,-1);
     return true;
   }
   // 小鱼落到地面，毛线球按实际位移滚动，碰到盘边或转轴时反弹。
   function offer(kind){
     if(kind==='together'){
-      toy=null;reunion=true;cool=seek=time-.1;
+      clearToy();reunion=true;cool=seek=time-.1;
       for(const c of pair){c.petTill=c.rest=0;c.bend=0}
       if(meeting)Object.assign(meeting,{style:2,age:0,duration:5.8,happy:false});
       return true;
     }
-    if(kind==='yarn'&&toy?.kind===kind){toy=null;return true}
+    if(kind==='yarn'&&toy?.kind===kind){clearToy();return true}
     const c=kind==='fish'?(pair.find(p=>p.madTill>time)||pair[focus]):pair[focus];
     if(c.held||c.drop)return false;
     interrupt();c.petTill=c.rest=0;c.bend=0;
+    if(toy?.body)physics.remove(toy.body);
     const ball=kind==='yarn',offset=polar(ball?.17:.125,c.face);
     let point=onDial({x:c.x+offset.x,y:c.y+offset.y},.277,.9);
     if(distance(c,point)<.095||distance(pair[1-c.id],point)<.1){
@@ -742,41 +1167,38 @@ function createCats(seed=Math.random()*4294967296){
       if(distance(pair[1-c.id],point)<.1)point=polar(radius(c),2*azimuth(c)-ang);
     }
     toy={...point,kind,id:c.id,until:time+(ball?32:24),vx:0,vy:0,roll:0,
-      angle:ball?c.face:0,age:0,meal:0,next:time+.5};
+      angle:ball?c.face:0,age:0,meal:0,next:time+.5,body:null,bodyId:0};
+    toy.body=physics.add({x:toy.x,y:toy.y,z:.107,radius:ball?.023:.014,
+      mass:ball?.018:.026,restitution:ball?.82:.12,friction:.16});
+    toy.bodyId=toy.body.id;
     if(ball)kick(toy,c.face,.24);
     return true;
   }
   function kick(ball,angle,speed){
-    ball.vx=speed*cos(angle);ball.vy=speed*sin(angle);
+    const b=ball.body;
+    physics.impulse(b,b.mass*(speed*cos(angle)-b.vx),b.mass*(speed*sin(angle)-b.vy),
+      b.z<.001?b.mass*speed*.16:0);
+    ball.vx=b.vx;ball.vy=b.vy;
     ball.angle=angle;ball.next=time+.52;
   }
   function playTick(dt){
     if(!toy?.kind)return;
     const item=toy;item.age+=dt;
-    if(item.kind==='yarn'){
-      const fade=Math.exp(-dt*1.95);
-      item.vx*=fade;item.vy*=fade;
-      item.x+=item.vx*dt;item.y+=item.vy*dt;
-      item.roll+=hypot(item.vx,item.vy)*dt/.023;
-      // 另一只猫也能接球。用沿身体中线的最近点挡球，避免球滚穿猫咪。
+    const ball=item.kind==='yarn',body=item.body;
+    const colliders=ball?pair.filter(c=>!c.held&&!c.drop).map(c=>({
+      x:c.x,y:c.y,z:c.arc,vx:c.vx,vy:c.vy,fx:cos(c.face),fy:sin(c.face),
+      half:.029,height:.074,radius:.019,restitution:.35,friction:.14,static:true
+    })):[];
+    physics.step(dt,colliders);
+    item.x=body.x;item.y=body.y;item.vx=body.vx;item.vy=body.vy;item.roll=body.roll;
+    if(ball){
       for(const p of pair){
         if(p.held||p.drop||p.arc>.042)continue;
         const dx=item.x-p.x,dy=item.y-p.y,fx=cos(p.face),fy=sin(p.face);
-        const t=limit(dx*fx+dy*fy,.029),x=dx-t*fx,y=dy-t*fy,d=hypot(x,y);
         if(time>item.next&&p.madTill<time&&!p.jump&&!p.watch&&
            dx*fx+dy*fy>.046&&hypot(dx,dy)<.082)item.id=p.id;
-        if(d<.042&&d>0){
-          item.x+=x*(.042/d-1);item.y+=y*(.042/d-1);
-          const dot=min(0,item.vx*x+item.vy*y)/(d*d);
-          item.vx-=1.35*dot*x;item.vy-=1.35*dot*y;
-        }
       }
-      const r=radius(item);
-      if(r<.236||r>.942){
-        const normal=polar(1,azimuth(item)),bounce=1.67*(normal.x*item.vx+normal.y*item.vy);
-        item.vx-=bounce*normal.x;item.vy-=bounce*normal.y;
-        Object.assign(item,onDial(item,.236,.942));item.angle=Math.atan2(item.vy,item.vx);
-      }
+      if(hypot(item.vx,item.vy)>.0001)item.angle=Math.atan2(item.vy,item.vx);
     }
     const c=pair[item.id],other=pair[1-item.id];
     if(c.held||c.drop||c.watch||c.jump||item.age<.4)return;
@@ -785,7 +1207,7 @@ function createCats(seed=Math.random()*4294967296){
     if(item.kind==='fish'){
       item.meal+=dt;
       if(item.meal>1.62){
-        signal(c,1);c.stress=c.madTill=0;c.petTill=time+1.45;toy=null;
+        signal(c,1);c.stress=c.madTill=0;c.petTill=time+1.45;clearToy();
       }
     }else if(time>item.next&&c.madTill<time){
       const aim=Math.atan2(other.y-item.y,other.x-item.x);
@@ -799,7 +1221,7 @@ function createCats(seed=Math.random()*4294967296){
   function input(action,id,point){
     const c=pair[id];
     if(action==='yarn'||action==='fish'||action==='together')return offer(action);
-    if(action==='clear'){toy=null;reunion=false;return true}
+    if(action==='clear'){clearToy();reunion=false;return true}
     if(action==='hover'){hover=point;return true}
     if(action==='release'){
       if(!c?.held)return false;
@@ -821,6 +1243,7 @@ function createCats(seed=Math.random()*4294967296){
       if(!choices.length)return false;
       const chosen=choices.find(p=>p.id===toy?.id&&toy.until>time+3.8)||choices[0];
       interrupt();chosen.rest=0;chosen.bend=0;
+      clearToy();
       toy={...onDial(point),id:chosen.id,until:time+max(5,distance(chosen,point)/.173+2)};
       return true;
     }
@@ -830,14 +1253,14 @@ function createCats(seed=Math.random()*4294967296){
     if(c.held||c.drop)return false;
     if(action==='pet'){
       if(c.jump||c.watch)return false;
-      interrupt();if(toy?.id===id)toy=null;
+      interrupt();if(toy?.id===id)clearToy();
       if(!annoy(c,1)){
         c.petTill=time+1.46;c.rest=0;signal(c,1);
       }
       return true;
     }
     if(action==='grab'){
-      interrupt();toy=null;
+      interrupt();clearToy();
       if(annoy(c,1.65))return false;
       // 在腾空中接住时保留原来四肢和尾巴的姿势，再逐渐放松到悬垂状态。
       if(c.jump)c.caught={at:time,phase:c.leapPhase,arc:c.arc,air:c.air,compress:c.compress,stretch:c.stretch,
@@ -880,7 +1303,7 @@ function createCats(seed=Math.random()*4294967296){
       }
       const p=smooth(d.age/.35);
       c.x=lerp(d.start.x,d.goal.x,p);c.y=lerp(d.start.y,d.goal.y,p);
-      c.lift=d.from*(1-clamp(d.age/.39)**2)+max(0,.18-d.from)*sin(PI*clamp(d.age/.39));
+      c.lift=releaseHeight(d.from,d.age,.39);
       c.compress=.82*pulse(d.age,.31,.445,.47,.78);
       if(d.age>=.78){c.drop=null;c.compress=0;wander(c,other);c.lock=time}
     }
@@ -1003,10 +1426,37 @@ function createCats(seed=Math.random()*4294967296){
     const tangent=r<.3?PI/2-.22:PI-Math.asin(.30/r);
     return angle+c.bend*tangent;
   }
-  function tick(dt,hand,omega){
+  function recordSnowTracks(state,c){
+    const landing=c.jump||c.drop;
+    if(!landing)c.landed=0;
+    if(c.held||c.lift>0||c.arc>0||c.sit>.22||c.caught)return;
+    if(landing){
+      if(c.landed===15||c.jump&&c.leapPhase<1||c.drop&&c.drop.age<.4)return;
+    }else if(c.walk<.19||c.speed+c.orient<.019)return;
+    if(state.atmosphere[3]===0&&state.phase>=1&&state.phase<3)return;
+    for(let i=0;i<4;i++){
+      const k=i<2?-1:1,l=i%2?1:-1;
+      if(landing){
+        if(c.landed&(1<<i))continue;
+      }else if(stridePhase(c.step,k,l)>=stridePhase(c.previousStep,k,l))continue;
+      const {foot:[x,y,z]}=pawPose(c,k,l,time);
+      if(z>.00735)continue;
+      if(landing)c.landed|=1<<i;
+      const r=hypot(x,y),winter=winterAt(state,x,y);
+      if(r<.205||r>.96||winter<.31)continue;
+      // 走回同一处时只让雪陷得更深，避免转身在原地盖出一团印子。
+      const recent=tracks.findLast(pt=>time-pt.born<2.5&&(x-pt.x)**2+(y-pt.y)**2<.014**2);
+      if(recent&&!landing)continue;
+      const force=landing?(c.jump?1.31:1.1):.53+.32*c.walk;
+      tracks=tracks.slice(1-maxTracks);
+      tracks.push({x,y,angle:c.face,born:time,cat:c.id,foot:i,depth:force*winter,landing:!!landing});
+    }
+  }
+  function tick(dt,hand,omega,state){
     time+=dt;
     const [a,b]=pair;
-    if(toy&&time>=toy.until)toy=null;
+    const ax=a.x,ay=a.y,bx=b.x,by=b.y;
+    if(toy&&time>=toy.until)clearToy();
     playTick(dt);
     const across=c=>c.y*cos(hand)-c.x*sin(hand);
     a.yielding=b.yielding=false;
@@ -1098,6 +1548,7 @@ function createCats(seed=Math.random()*4294967296){
         c.x+=dt*c.speed*cos(c.face);c.y+=dt*c.speed*sin(c.face);
       }
       const travel=lifted||c.jump?0:(alert?c.orient:c.speed)+.023*Math.abs(c.turn);
+      c.previousStep=c.step;
       c.step=fract(c.step+travel*dt/.086);
       soften('walk',clamp(travel/.049),10);
     }
@@ -1110,14 +1561,22 @@ function createCats(seed=Math.random()*4294967296){
     }
     for(const c of pair)if(!c.held&&!c.drop&&(radius(c)<.257||radius(c)>.929))
       Object.assign(c,onDial(c,.257,.929));
+    a.vx=(a.x-ax)/dt;a.vy=(a.y-ay)/dt;
+    b.vx=(b.x-bx)/dt;b.vy=(b.y-by)/dt;
+    for(const c of pair)recordSnowTracks(state,c);
   }
   function advanceCats(dt,state){
     const hand=state.hand*tau;
+    groundState=state;
     ahead=state.ahead;
     if(lastHand===undefined)lastHand=hand;
     const delta=turnAngle(hand-lastHand),n=Math.ceil(dt*90);
-    for(let i=1;i<=n;i++)tick(dt/n,lastHand+delta*i/n,max(0,delta/dt));
+    for(let i=1;i<=n;i++)tick(dt/n,lastHand+delta*i/n,max(0,delta/dt),state);
     lastHand=hand;
+    if(tracks.length&&state.atmosphere[3]===0&&state.pinned[3]===0)tracks=[];
+    if(tracks.length&&time-tracks[0].born>=trackLifetime)
+      tracks=tracks.filter(pt=>time-pt.born<trackLifetime);
+    state.tracks=tracks;state.trackTime=time;
     return pair.map(c=>{
       const ground=snowLevel(state,c.x,c.y);
       c.ground=lerp(c.ground??ground,ground,1-Math.exp(-dt/.16));
@@ -1125,15 +1584,21 @@ function createCats(seed=Math.random()*4294967296){
         catchBlend:c.caught?1-smooth((time-c.caught.at)/catchTime):0,
         meeting:!!meeting,z:c.ground+c.arc+c.lift,signalAge:time-c.signalAt,
         lure:toy?.id===c.id&&!toy.kind?toy:null,
-        prop:toy?.kind&&toy.id===c.id?{...toy,z:snowLevel(state,toy.x,toy.y)}:null,
+        prop:toy?.kind&&toy.id===c.id?{...toy,body:undefined,fall:toy.body.z,z:snowLevel(state,toy.x,toy.y)}:null,
         blink:max(pulse(time-c.blinkAt,0,.095,.15,.32),c.rub,.55*c.compress,.98*c.pet)};
     });
   }
   advanceCats.input=input;
   // 播放器只在分段存档时复制数值状态，避免保存每一帧的网格。
-  advanceCats.snapshot=()=>({seed,time,lastHand,meeting,cool,seek,hover,toy,focus,reunion,pair});
+  advanceCats.snapshot=()=>{
+    const savedToy=toy?{...toy,body:undefined}:null;
+    return {seed,time,lastHand,meeting,cool,seek,hover,toy:savedToy,focus,reunion,pair,
+      tracks,physics:physics.snapshot()};
+  };
   advanceCats.restore=(s,state)=>{
     ({seed,time,lastHand,meeting,cool,seek,hover,toy,focus,reunion}=s);
+    tracks=s.tracks||[];physics.restore(s.physics||{});
+    if(toy?.bodyId)toy.body=physics.bodies.find(body=>body.id===toy.bodyId)||null;
     pair[0]=s.pair[0];pair[1]=s.pair[1];
     return advanceCats(0,state);
   };
@@ -1170,6 +1635,52 @@ function furGroups(data){
   }
   return coats.map((v,i)=>v.subarray(0,end[i]));
 }
+// 动作与雪地接触检测调用同一个爪垫定位函数。内部模拟的 z 以当前地面为零。
+function pawPose(cat,k,l,t){
+  const {x,y,face,step,walk,sit,paw,caught}=cat;
+  const catchBlend=cat.catchBlend||0,blend=caught?catchBlend:1,v=caught?.phase??cat.leapPhase;
+  const support=caught?.support??cat.jump?.support??cat.support;
+  const air=cat.air+(caught?.air||0)*catchBlend,arc=cat.arc+(caught?.arc||0)*catchBlend;
+  const leapPulse=(a,b,c,d,at=v)=>blend*pulse(at,a,b,c,d);
+  const sign=1-2*cat.id,fx=cos(face),fy=sin(face),z=cat.z??(cat.arc+cat.lift);
+  const pt=(u,v,h)=>[x+u*fx-v*fy,y+u*fy+v*fx,z+h];
+  const move=walk*(1-air),sink=smooth(sit*1.23),fold=smooth((sit-.17)*1.21);
+  const held=cat.ear*(1-.7*catchBlend),sniff=max(cat.sniff,cat.bite),swing=cat.swing;
+  const spring=leapPulse(-.13,.06,.22,.43),wiggle=sin(t*(9+5*cat.id)+cat.id);
+  const front=l>0,q=stridePhase(step,k,l);
+  const swingPhase=clamp((q-.61)/.39),lift=sin(PI*swingPhase)**2;
+  const pace=cat.watch?cat.orient:cat.speed;
+  const travel=pace+.023*Math.abs(cat.turn);
+  const stride=.086*(.305-q+swingPhase-sin(tau*swingPhase)/tau)*move;
+  const spin=cat.turn/max(.045,travel);
+  const advance=stride*(pace/max(.045,travel)-k*.012*spin);
+  const reach=front?.023-.005*fold+.014*sniff:-.023+.016*sink;
+  const touch=front&&k===sign?paw:0;
+  // 每次按迈步顺序决定领爪，前掌先抬再探出，后掌蹬伸后收向腹下。
+  const lead=k*cat.leadPaw;
+  const qJump=v+.016*lead;
+  const reachPhase=front?leapPulse(.016,.40,.625,1.006,qJump):leapPulse(.038,.268,.477,.875,qJump);
+  const foldPaw=front?leapPulse(-.108,.104,.19,.445,qJump):leapPulse(.483,.779,.852,1.164,qJump);
+  // 探爪时由肩膀带动这一只前掌，避免把转身迈步的行程叠加到拍杆上。
+  const dx=reach+advance*(1-touch)+(front
+    ?(.048+.005*lead)*reachPhase+.006*spring
+    :(-.051+.006*lead)*reachPhase+.013*foldPaw);
+  // 后趾最后离地并短暂停留在原支点，前掌接地后后腿延迟落下。
+  const contact=front?smooth((qJump-.912)/.077):1-smooth((qJump-.016)/.107);
+  const fly=front?.036*foldPaw+.012*reachPhase
+    :.013*reachPhase+.029*foldPaw+.008*leapPulse(.64,.87,.967,1.17,qJump);
+  const dz=.0062+.012*move*lift*(1-touch)+.025*touch+fly*(1-contact)-arc*contact;
+  const foot=pt(lerp(dx+.030*touch,l*.021+.005*k*wiggle,held),
+    k*(.0118+.003*sink)-.009*touch*sign+spin*stride*reach*(1-touch)-held*swing*(front?.012:.029),
+    lerp(dz,(front?.01:-.029)+k*.005*wiggle,held));
+  if(support){
+    const plant=front?leapPulse(.846,.968,1.035,1.20,qJump):leapPulse(-.37,-.18,.049,.162,qJump);
+    const heading=face+support.yaw,fx=cos(heading),fy=sin(heading);
+    foot[0]=lerp(foot[0],x+support.dx+l*.023*fx-k*.0118*fy,plant);
+    foot[1]=lerp(foot[1],y+support.dy+l*.023*fy+k*.0118*fx,plant);
+  }
+  return {foot,front,touch,lift,foldPaw,reachPhase};
+}
 function shapes(t,phase,cats){
   let offset=0;
   function form(c,a,b,d,color,kind=0){
@@ -1184,8 +1695,7 @@ function shapes(t,phase,cats){
   cats.forEach((cat,j)=>{
     const {x,y,z,face,step,walk,sit,nose,rub,paw,blink,lean,gaze,caught,catchBlend}=cat;
     const blend=caught?catchBlend:1,v=caught?.phase??cat.leapPhase;
-    const support=caught?.support??cat.support;
-    const air=cat.air+(caught?.air||0)*catchBlend,arc=cat.arc+(caught?.arc||0)*catchBlend;
+    const air=cat.air+(caught?.air||0)*catchBlend;
     const compress=cat.compress+(caught?.compress||0)*catchBlend;
     const stretch=cat.stretch+(caught?.stretch||0)*catchBlend;
     const leapPulse=(a,b,c,d,at=v)=>blend*pulse(at,a,b,c,d);
@@ -1224,38 +1734,7 @@ function shapes(t,phase,cats){
     // 四拍步态。支撑段爪子与躯干反向等速，摆动段抬爪再收回。
     for(const k of [-1,1]){
       for(const l of [-1,1]){
-        const front=l>0,q=fract(step+(k<0?.5:0)+(front?.23:0));
-        const swingPhase=clamp((q-.61)/.39),lift=sin(PI*swingPhase)**2;
-        const pace=cat.watch?cat.orient:cat.speed;
-        const travel=pace+.023*Math.abs(cat.turn);
-        const stride=.086*(.305-q+swingPhase-sin(tau*swingPhase)/tau)*move;
-        const spin=cat.turn/max(.045,travel);
-        const advance=stride*(pace/max(.045,travel)-k*.012*spin);
-        const reach=front?.023-.005*fold+.014*sniff:-.023+.016*sink;
-        const touch=front&&k===sign?paw:0;
-        // 每次按迈步顺序决定领爪，前掌先抬再探出，后掌蹬伸后收向腹下。
-        const lead=k*cat.leadPaw;
-        const qJump=v+.016*lead;
-        const reachPhase=front?leapPulse(.016,.40,.625,1.006,qJump):leapPulse(.038,.268,.477,.875,qJump);
-        const foldPaw=front?leapPulse(-.108,.104,.19,.445,qJump):leapPulse(.483,.779,.852,1.164,qJump);
-        // 探爪时由肩膀带动这一只前掌，避免把转身迈步的行程叠加到拍杆上。
-        const dx=reach+advance*(1-touch)+(front
-          ?(.048+.005*lead)*reachPhase+.006*spring
-          :(-.051+.006*lead)*reachPhase+.013*foldPaw);
-        // 后趾最后离地并短暂停留在原支点，前掌接地后后腿延迟落下。
-        const contact=front?smooth((qJump-.912)/.077):1-smooth((qJump-.016)/.107);
-        const fly=front?.036*foldPaw+.012*reachPhase
-          :.013*reachPhase+.029*foldPaw+.008*leapPulse(.64,.87,.967,1.17,qJump);
-        const dz=.0062+.012*move*lift*(1-touch)+.025*touch+fly*(1-contact)-arc*contact;
-        const foot=pt(lerp(dx+.030*touch,l*.021+.005*k*wiggle,held),
-          k*(.0118+.003*sink)-.009*touch*sign+spin*stride*reach*(1-touch)-held*swing*(front?.012:.029),
-          lerp(dz,(front?.01:-.029)+k*.005*wiggle,held));
-        if(support){
-          const plant=front?leapPulse(.846,.968,1.035,1.20,qJump):leapPulse(-.37,-.18,.049,.162,qJump);
-          const heading=face+support.yaw,fx=cos(heading),fy=sin(heading);
-          foot[0]=lerp(foot[0],x+support.dx+l*.023*fx-k*.0118*fy,plant);
-          foot[1]=lerp(foot[1],y+support.dy+l*.023*fy+k*.0118*fx,plant);
-        }
+        const {foot,front,touch,lift,foldPaw,reachPhase}=pawPose(cat,k,l,t);
         const joint=add(front?shoulder:pelvis,scale(s,k*(front?.012:.014)));
         const bend=(front?-.006:.011)+.004*lift*move
           +(front?-.009:.008)*foldPaw+(front?-.005:.006)*compress;
@@ -1316,8 +1795,7 @@ function shapes(t,phase,cats){
   const toy=cats[0].prop||cats[1].prop;
   if(toy){
     const yarn=toy.kind==='yarn',a=toy.angle,r=toy.roll;
-    const fall=.107*(1-clamp(toy.age/.33)**2)+.019*pulse(toy.age,.33,.43,.44,.56);
-    const origin=[toy.x,toy.y,toy.z+fall+(yarn?.028:.019)];
+    const origin=[toy.x,toy.y,toy.z+toy.fall+(yarn?.0235:.019)];
     if(yarn){
       const x=[cos(a)*cos(r),sin(a)*cos(r),-sin(r)],y=[-sin(a),cos(a),0];
       form(origin,scale(x,.023),scale(y,.023),scale(cross(x,y),.023),[1,.345,.26],10);
@@ -1380,11 +1858,13 @@ function makeRenderer(canvas,camera=null){
     gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(name+' '+gl.getProgramInfoLog(p));
     const loc={p};
-    for(const k of ['t','phase','cat[0]','fit','frameShift','bladeWidth','zeroAngle','pinned','autoWeight','spin','atmosphere','plaything','fluff','groom'])loc[k]=gl.getUniformLocation(p,k);
+    for(const k of ['t','phase','cat[0]','fit','frameShift','bladeWidth','zeroAngle','pinned','autoWeight','spin','atmosphere','plaything','imprints','stepDust[0]','seconds','fluff','groom'])loc[k]=gl.getUniformLocation(p,k);
     return loc;
   }
   const sky=program('star',quad,shaders.stars),plate=program('plate',quad,shaders.plate),
     field=program('grass',shaders.field,paint),motes=program('particles',shaders.motes,paint),
+    ears=program('seed heads',shaders.ears,shaders.grain),leaves=program('leaves',shaders.leaves,shaders.veins),
+    flakes=program('snowfall',shaders.snowfall,shaders.crystal),prints=program('paw pads',shaders.stamp,shaders.print),
     form=program('cats',shaders.form,shaders.coat),post=program('light',quad,shaders.post);
   function sphere(){
     const out=[],x=22,y=16;
@@ -1421,6 +1901,50 @@ function makeRenderer(canvas,camera=null){
   }
   gl.bindVertexArray(grass);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindVertexArray(null);
+  // 把足迹压在一张俯视高度图上，绘制雪面时只采样局部，不遍历历史脚印。
+  const stamps=gl.createVertexArray(),stampBuffer=gl.createBuffer(),stampData=new Float32Array(maxTracks*4);
+  const dust=new Float32Array(16*4),map=gl.createTexture(),snowFB=gl.createFramebuffer();
+  const size=matchMedia('(pointer:coarse)').matches?1024:2048;
+  gl.bindVertexArray(stamps);gl.bindBuffer(gl.ARRAY_BUFFER,stampBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,stampData.byteLength,gl.DYNAMIC_DRAW);
+  const slot=gl.getAttribLocation(prints.p,'stamp');
+  gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(slot,1);
+  gl.bindVertexArray(null);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,map);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,size,size,0,gl.RG,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,snowFB);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,map,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('浏览器无法绘制雪面。');
+  gl.clear(gl.COLOR_BUFFER_BIT);gl.activeTexture(gl.TEXTURE0);
+  gl.useProgram(plate.p);gl.uniform1i(plate.imprints,1);
+  let lastTracks=null,lastCover=-1;
+  function snowMap(tracks,now){
+    dust.fill(0);
+    for(let i=tracks.length-1,j=0;i>=0&&j<dust.length;i--){
+      const pt=tracks[i],age=now-pt.born;
+      if(age>.49)break;
+      dust[j++]=pt.x;dust[j++]=pt.y;dust[j++]=age;dust[j++]=pt.depth;
+    }
+    const cover=Math.floor(now*12);
+    if(lastTracks===tracks&&(!tracks.length||cover===lastCover))return;
+    lastTracks=tracks;lastCover=cover;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,snowFB);
+    gl.viewport(0,0,size,size);gl.disable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT);
+    if(!tracks.length)return;
+    let j=0;
+    for(const pt of tracks){
+      const age=now-pt.born;
+      stampData[j++]=pt.x;stampData[j++]=pt.y;stampData[j++]=pt.angle;
+      stampData[j++]=min(1,pt.depth)*(1-smooth((age-3)/(trackLifetime-3)));
+    }
+    gl.bindVertexArray(stamps);gl.bindBuffer(gl.ARRAY_BUFFER,stampBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,stampData,0,j);
+    gl.useProgram(prints.p);gl.enable(gl.BLEND);gl.blendEquation(gl.MAX);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,6,tracks.length);
+    gl.blendEquation(gl.FUNC_ADD);gl.disable(gl.BLEND);gl.bindVertexArray(null);
+  }
   const stars=gl.createTexture(),scene=gl.createTexture(),fb=gl.createFramebuffer(),depth=gl.createRenderbuffer();
   function texture(tex,w,h,mip){
     gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -1455,6 +1979,8 @@ function makeRenderer(canvas,camera=null){
     const {phase,hand,pinned,amount,zero,atmosphere}=state;
     const positions=cats.flatMap(c=>[c.x,c.y,c.z,c.face]);
     const prop=cats[0].prop||cats[1].prop;
+    const winter=pinned[3]>0||amount>0&&(phase>=3||phase<1);
+    if(winter)snowMap(state.tracks||[],state.trackTime??t);
     const count=levels[quality][0];
     function activate(program){
       gl.useProgram(program.p);
@@ -1464,7 +1990,7 @@ function makeRenderer(canvas,camera=null){
       gl.uniform1f(program.autoWeight,amount);gl.uniform4fv(program.pinned,pinned);
       gl.uniform4fv(program.atmosphere,atmosphere);
       gl.uniform4fv(program['cat[0]'],positions);
-      gl.uniform3f(program.plaything,prop?.x||0,prop?.y||0,prop?1:0);
+      gl.uniform3f(program.plaything,prop?.x||0,prop?.y||0,prop?Math.exp(-prop.fall*12):0);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,w,h);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
@@ -1485,12 +2011,27 @@ function makeRenderer(canvas,camera=null){
       gl.drawArraysInstanced(gl.TRIANGLES,mesh.length/3,3*(i?strands/8:strands),group.length/16);
     });
     gl.disable(gl.BLEND);
-    if(pinned[3]<1){
+    if(atmosphere[3]<1){
       gl.bindVertexArray(grass);activate(field);
       gl.uniform1f(field.bladeWidth,(650000/count)**.41);
       gl.drawElements(gl.TRIANGLE_STRIP,6*count,gl.UNSIGNED_INT,0);
     }
-    gl.bindVertexArray(null);activate(motes);gl.drawArrays(gl.TRIANGLES,0,6*23065);
+    gl.bindVertexArray(null);
+    if(atmosphere[2]>0||winter){
+      activate(ears);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6*14,atmosphere[2]>0?1248:168);
+    }
+    if(atmosphere[2]>0){
+      activate(leaves);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6*2*6,246);
+    }
+    if(atmosphere[3]<1){activate(motes);gl.drawArrays(gl.TRIANGLES,0,6*10165)}
+    if(winter){
+      activate(flakes);gl.uniform1f(flakes.seconds,t);gl.uniform4fv(flakes['stepDust[0]'],dust);
+      gl.enable(gl.BLEND);gl.depthMask(false);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,1600);
+      gl.depthMask(true);gl.disable(gl.BLEND);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);
     gl.viewport(0,0,canvas.width,canvas.height);gl.bindTexture(gl.TEXTURE_2D,scene);
     gl.generateMipmap(gl.TEXTURE_2D);activate(post);gl.drawArrays(gl.TRIANGLES,0,3);

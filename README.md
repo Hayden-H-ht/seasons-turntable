@@ -2,7 +2,7 @@
 
 一个可离线运行的四季转盘和音乐播放器。两只毛茸茸的小猫会在春、夏、秋、冬之间散步、互动、追逐指针，也可以通过鼠标轻抚、抱起、喂鱼和玩毛线球。
 
-## 直接使用
+## 在线打开\r\n\n[打开 GitHub Pages](https://hayden-h-ht.github.io/seasons-turntable/)\r\n\r\n## 直接使用
 
 - `index.html` 是播放器页面，支持播放、暂停、拖动进度、音量、倍速、随机播放和循环模式
 - `四季转盘.html` 是完整四季互动页面
@@ -32,3 +32,4 @@ dotnet publish Seasons/desktop/SeasonsPlayer.csproj -c Release -o Seasons/build/
 ## 许可
 
 本仓库只包含本项目的原创代码、程序生成的器乐音频和模型资源。第三方音乐服务通过官方页面访问，仓库不包含第三方歌曲文件。
+

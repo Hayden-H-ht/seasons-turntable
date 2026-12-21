@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030407">
+<title>四季转盘 · 春夏秋冬</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:#030407;color:#fff8e7;overflow:hidden;height:100%;user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+nav{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);
+ display:flex;align-items:center;justify-content:center;padding:3px 9px;border:1px solid #e9ce901f;
+ border-radius:34px;background:rgba(8,9,14,.66);backdrop-filter:blur(16px);
+ transition:opacity .6s;box-shadow:0 2px 24px #0004}
+button{position:relative;display:grid;place-items:center;cursor:pointer;border:none;background:none;
+ color:#eee6da;opacity:.76;width:clamp(29px,9.3vw,49px);height:40px;padding:0;
+ font:17px 'STKaiti','KaiTi','Songti SC','SimSun',serif;transition:opacity .25s,color .25s;touch-action:manipulation}
+#pace{font:14px Georgia,serif;width:44px}
+#play{color:#ffe0a6;opacity:1}
+#play[aria-expanded=true]{background:#ebce9126;border-radius:50%}
+#games{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);
+ background:#090a10de;border:1px solid #f4d69938;box-shadow:0 4px 24px #0005;
+ display:flex;gap:4px;padding:5px;border-radius:22px}
+#games button{width:84px;display:flex;gap:6px;justify-content:center;font:13px system-ui;
+ height:34px;white-space:nowrap;border-radius:20px}
+#games button:hover,#games button[aria-pressed=true]{background:#ebce911f}
+#games button svg{color:#edcb94}
+@media(max-width:470px){nav{width:min(97vw,420px)}nav>button{min-width:0;flex:1}#pace{flex:1.4}nav .sep{margin:0 1px}}
+button:hover,button:focus-visible,button[aria-pressed=true]{opacity:1;color:#ffe19a}
+button:focus-visible{outline:1px solid #bfa774;border-radius:16px}
+button.current{opacity:1;color:#ffe19a;text-shadow:0 0 10px #edc3687d}
+.current:after{content:'';position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;background:currentColor}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sep{display:block;width:1px;height:14px;background:#efe2bb32;margin:0 4px}
+.reaction,#spark{position:fixed;left:0;top:0;pointer-events:none}
+.reaction{width:23px;height:23px;filter:drop-shadow(0 1px 5px #642f29a6)}
+.reaction svg{width:100%;height:100%;stroke-linejoin:round;stroke-linecap:round}
+.heart{fill:#ffa89c;stroke:#fff1d5;stroke-width:1.4}
+.steam{stroke:#ff8066;stroke-width:3;filter:drop-shadow(0 0 2px #fff5df)}
+.angry .heart,.reaction:not(.angry) .steam{display:none}
+#spark{width:8px;height:8px;background:#fffde6;border-radius:50%;box-shadow:0 0 5px 2px #ffd480,0 0 21px 6px #ffbf49aa}
+#spark.shadow{width:42px;height:21px;background:#ffdd9921;border:1px solid #ffe2a5bf;box-shadow:0 0 9px #ffdb7661}
+#hint{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);pointer-events:none;
+white-space:nowrap;font:clamp(11px,2.7vw,14px)/1.8 system-ui,sans-serif;letter-spacing:.07em;
+color:#fff2dbce;text-shadow:0 1px 5px #000;background:#07071066;padding:3px 14px;border-radius:20px;
+animation:hint 6s both}
+@keyframes hint{0%,100%{opacity:0}15%,76%{opacity:1}}
+#error{position:fixed;inset:40% 10% auto;text-align:center;font:15px/1.8 system-ui;white-space:pre-wrap}
+@media(max-height:480px){nav{bottom:6px}button{height:34px}}
+</style>
+</head>
+<body>
+<canvas aria-label="星空下的四季转盘，黑白小猫在草地上相伴"></canvas>
+<div id="hint" role="status">轻抚猫头　·　拖动抱起　·　点下方爪印陪猫玩</div>
+<div id="spark" hidden></div>
+<div class="reaction" hidden aria-hidden="true">
+ <svg class="heart" viewBox="0 0 24 24"><path d="M12 21C-9 8 7-2 12 7C17-2 33 8 12 21Z"/></svg>
+ <svg class="steam" viewBox="0 0 24 24"><path d="M3 8Q9 9 9 3M15 3Q14 9 21 8M3 15Q10 14 9 21M15 21Q14 14 21 15"/></svg>
+</div>
+<nav aria-label="四季转盘控制">
+<button id="run" aria-label="暂停"></button>
+<button id="again" aria-label="从春天开始"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4.5 10a8 8 0 1 1 .5 6"/></svg></button>
+<i class="sep"></i>
+<button data-season="1" aria-label="停留在春天">春</button>
+<button data-season="2" aria-label="停留在夏天">夏</button>
+<button data-season="3" aria-label="停留在秋天">秋</button>
+<button data-season="4" aria-label="停留在冬天">冬</button>
+<i class="sep"></i>
+<button id="play" aria-label="陪猫玩" aria-expanded="false" aria-controls="games"><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><ellipse cx="4" cy="10" rx="2.2" ry="3.1" transform="rotate(-22 4 10)"/><ellipse cx="9" cy="5.8" rx="2.2" ry="3.1"/><ellipse cx="15" cy="5.8" rx="2.2" ry="3.1"/><ellipse cx="20" cy="10" rx="2.2" ry="3.1" transform="rotate(22 20 10)"/><path d="M12 10Q15 10 19 16C22 21 16 22 12 20C8 22 2 21 5 16Q9 10 12 10"/></svg></button>
+<div id="games" hidden>
+<button data-game="yarn" aria-label="毛线球 B" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10" cy="11" r="8"/><path d="M4 6Q12 7 16 15M2 10Q9 10 14 18M9 3L7 6M14 5L11 9M17 7L14 12M16 16Q16 21 22 19"/></svg>毛线球</button>
+<button data-game="fish" aria-label="喂小鱼 T"><svg viewBox="0 0 24 24"><path d="M7 12Q15 1 22 12Q15 23 7 12L2 17V7Z"/><circle cx="17" cy="11" r=".6"/></svg>喂小鱼</button>
+<button data-game="together" aria-label="贴贴 C"><svg viewBox="0 0 24 24"><path d="M12 21C-9 8 7-2 12 7C17-2 33 8 12 21Z"/></svg>贴贴</button>
+</div>
+<button id="pace">24s</button>
+<button id="sound" aria-label="开启音乐" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.4"/><ellipse cx="17" cy="16" rx="3" ry="2.4"/></svg></button>
+<button id="full" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+</nav>
+<div id="error" role="alert"></div>
+<noscript aria-hidden="true">请开启 JavaScript 运行四季转盘。</noscript>
+<script aria-hidden="true">
+'use strict';
+/*INLINE*/
+</script>
+</body>
+</html>

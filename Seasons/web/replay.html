@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080a">
+<title>四季转盘 · 跳跃慢放</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08080a;color:#fff6dd;
+font:14px system-ui,"Microsoft YaHei",sans-serif;user-select:none}
+canvas{display:block;width:100%;height:100%;cursor:pointer;touch-action:manipulation}
+nav{position:fixed;bottom:max(env(safe-area-inset-bottom),16px);left:50%;transform:translateX(-50%);
+display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;gap:10px;
+padding:8px 12px;width:min(610px,94vw);border:1px solid #ffe5ac38;border-radius:30px;
+background:rgba(9,10,14,.84);box-shadow:0 5px 25px #0004;backdrop-filter:blur(16px)}
+nav[hidden]{display:none}
+button{display:grid;place-items:center;background:transparent;border:0;color:#ede6d9;
+height:34px;min-width:34px;border-radius:20px;cursor:pointer;font:inherit;padding:0}
+button:hover{background:#ffe4a715}
+button[aria-pressed=true],#play{background:#f8d99e;color:#251705}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;
+stroke-linecap:round;stroke-linejoin:round}
+input{margin:0;min-width:0;width:100%;height:30px;accent-color:#f8d99e;cursor:ew-resize}
+input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+output{font-size:12px;color:#ebddc6;white-space:nowrap;font-variant-numeric:tabular-nums}
+#rates{display:flex;gap:2px;margin-left:4px}
+#rates button{padding:0 9px;font-size:13px}
+#error{position:fixed;inset:40% 10% auto;text-align:center;white-space:pre-wrap}
+@media(max-width:540px){
+  nav{grid-template-columns:auto auto 1fr auto;gap:4px;padding:6px 8px;border-radius:22px}
+  input{grid-row:1;grid-column:1/-1;height:22px}
+  output{text-align:center}#rates button{padding:0 6px}
+}
+@media(max-height:490px){nav{bottom:5px;padding:3px 9px}button{height:30px;min-width:30px}}
+</style>
+</head>
+<body>
+<canvas aria-label="四季转盘跳跃近景。白猫先跳，黑猫随后越过麦穗指针。"></canvas>
+<nav aria-label="跳跃慢放控制">
+  <button id="play" aria-label="暂停"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14M16 5v14"/></svg></button>
+  <button id="restart" aria-label="从头播放"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg></button>
+  <input type="range" id="seek" min="0" step="1" value="0" aria-label="跳跃进度">
+  <output for="seek" id="time" aria-live="off"></output>
+  <div id="rates" role="group" aria-label="播放速度">
+    <button data-rate=".25" aria-pressed="false">0.25×</button>
+    <button data-rate=".5" aria-pressed="true">0.5×</button>
+    <button data-rate="1" aria-pressed="false">1×</button>
+  </div>
+</nav>
+<div role="alert" id="error"></div>
+<noscript aria-hidden="true">请开启 JavaScript 查看跳跃慢放。</noscript>
+<script aria-hidden="true">
+'use strict';
+/*INLINE*/
+</script>
+</body>
+</html>

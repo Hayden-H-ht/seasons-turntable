@@ -1,0 +1,7 @@
+# Build artifacts
+Seasons/build/player-app/
+Seasons/desktop/bin/
+Seasons/desktop/obj/
+*.pdb
+*.dll
+*.log

@@ -1,0 +1,1773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030407">
+<title>四季转盘 · 春夏秋冬</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:#030407;color:#fff8e7;overflow:hidden;height:100%;user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+nav{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);
+ display:flex;align-items:center;justify-content:center;padding:3px 9px;border:1px solid #e9ce901f;
+ border-radius:34px;background:rgba(8,9,14,.66);backdrop-filter:blur(16px);
+ transition:opacity .6s;box-shadow:0 2px 24px #0004}
+button{position:relative;display:grid;place-items:center;cursor:pointer;border:none;background:none;
+ color:#eee6da;opacity:.76;width:clamp(29px,9.3vw,49px);height:40px;padding:0;
+ font:17px 'STKaiti','KaiTi','Songti SC','SimSun',serif;transition:opacity .25s,color .25s;touch-action:manipulation}
+#pace{font:14px Georgia,serif;width:44px}
+#play{color:#ffe0a6;opacity:1}
+#play[aria-expanded=true]{background:#ebce9126;border-radius:50%}
+#games{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);
+ background:#090a10de;border:1px solid #f4d69938;box-shadow:0 4px 24px #0005;
+ display:flex;gap:4px;padding:5px;border-radius:22px}
+#games button{width:84px;display:flex;gap:6px;justify-content:center;font:13px system-ui;
+ height:34px;white-space:nowrap;border-radius:20px}
+#games button:hover,#games button[aria-pressed=true]{background:#ebce911f}
+#games button svg{color:#edcb94}
+@media(max-width:470px){nav{width:min(97vw,420px)}nav>button{min-width:0;flex:1}#pace{flex:1.4}nav .sep{margin:0 1px}}
+button:hover,button:focus-visible,button[aria-pressed=true]{opacity:1;color:#ffe19a}
+button:focus-visible{outline:1px solid #bfa774;border-radius:16px}
+button.current{opacity:1;color:#ffe19a;text-shadow:0 0 10px #edc3687d}
+.current:after{content:'';position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;background:currentColor}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sep{display:block;width:1px;height:14px;background:#efe2bb32;margin:0 4px}
+.reaction,#spark{position:fixed;left:0;top:0;pointer-events:none}
+.reaction{width:23px;height:23px;filter:drop-shadow(0 1px 5px #642f29a6)}
+.reaction svg{width:100%;height:100%;stroke-linejoin:round;stroke-linecap:round}
+.heart{fill:#ffa89c;stroke:#fff1d5;stroke-width:1.4}
+.steam{stroke:#ff8066;stroke-width:3;filter:drop-shadow(0 0 2px #fff5df)}
+.angry .heart,.reaction:not(.angry) .steam{display:none}
+#spark{width:8px;height:8px;background:#fffde6;border-radius:50%;box-shadow:0 0 5px 2px #ffd480,0 0 21px 6px #ffbf49aa}
+#spark.shadow{width:42px;height:21px;background:#ffdd9921;border:1px solid #ffe2a5bf;box-shadow:0 0 9px #ffdb7661}
+#hint{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);pointer-events:none;
+white-space:nowrap;font:clamp(11px,2.7vw,14px)/1.8 system-ui,sans-serif;letter-spacing:.07em;
+color:#fff2dbce;text-shadow:0 1px 5px #000;background:#07071066;padding:3px 14px;border-radius:20px;
+animation:hint 6s both}
+@keyframes hint{0%,100%{opacity:0}15%,76%{opacity:1}}
+#error{position:fixed;inset:40% 10% auto;text-align:center;font:15px/1.8 system-ui;white-space:pre-wrap}
+@media(max-height:480px){nav{bottom:6px}button{height:34px}}
+</style>
+</head>
+<body>
+<canvas aria-label="星空下的四季转盘，黑白小猫在草地上相伴"></canvas>
+<div id="hint" role="status">轻抚猫头　·　拖动抱起　·　点下方爪印陪猫玩</div>
+<div id="spark" hidden></div>
+<div class="reaction" hidden aria-hidden="true">
+ <svg class="heart" viewBox="0 0 24 24"><path d="M12 21C-9 8 7-2 12 7C17-2 33 8 12 21Z"/></svg>
+ <svg class="steam" viewBox="0 0 24 24"><path d="M3 8Q9 9 9 3M15 3Q14 9 21 8M3 15Q10 14 9 21M15 21Q14 14 21 15"/></svg>
+</div>
+<nav aria-label="四季转盘控制">
+<button id="run" aria-label="暂停"></button>
+<button id="again" aria-label="从春天开始"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4.5 10a8 8 0 1 1 .5 6"/></svg></button>
+<i class="sep"></i>
+<button data-season="1" aria-label="停留在春天">春</button>
+<button data-season="2" aria-label="停留在夏天">夏</button>
+<button data-season="3" aria-label="停留在秋天">秋</button>
+<button data-season="4" aria-label="停留在冬天">冬</button>
+<i class="sep"></i>
+<button id="play" aria-label="陪猫玩" aria-expanded="false" aria-controls="games"><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><ellipse cx="4" cy="10" rx="2.2" ry="3.1" transform="rotate(-22 4 10)"/><ellipse cx="9" cy="5.8" rx="2.2" ry="3.1"/><ellipse cx="15" cy="5.8" rx="2.2" ry="3.1"/><ellipse cx="20" cy="10" rx="2.2" ry="3.1" transform="rotate(22 20 10)"/><path d="M12 10Q15 10 19 16C22 21 16 22 12 20C8 22 2 21 5 16Q9 10 12 10"/></svg></button>
+<div id="games" hidden>
+<button data-game="yarn" aria-label="毛线球 B" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10" cy="11" r="8"/><path d="M4 6Q12 7 16 15M2 10Q9 10 14 18M9 3L7 6M14 5L11 9M17 7L14 12M16 16Q16 21 22 19"/></svg>毛线球</button>
+<button data-game="fish" aria-label="喂小鱼 T"><svg viewBox="0 0 24 24"><path d="M7 12Q15 1 22 12Q15 23 7 12L2 17V7Z"/><circle cx="17" cy="11" r=".6"/></svg>喂小鱼</button>
+<button data-game="together" aria-label="贴贴 C"><svg viewBox="0 0 24 24"><path d="M12 21C-9 8 7-2 12 7C17-2 33 8 12 21Z"/></svg>贴贴</button>
+</div>
+<button id="pace">24s</button>
+<button id="sound" aria-label="开启音乐" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.4"/><ellipse cx="17" cy="16" rx="3" ry="2.4"/></svg></button>
+<button id="full" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+</nav>
+<div id="error" role="alert"></div>
+<noscript aria-hidden="true">请开启 JavaScript 运行四季转盘。</noscript>
+<script aria-hidden="true">
+'use strict';
+const shaders={
+common:`
+uniform float t,phase,bladeWidth,zeroAngle,spin,autoWeight;
+uniform vec4 pinned,atmosphere;
+uniform vec2 fit,frameShift;
+uniform vec4 cat[2];
+uniform vec3 plaything;
+const float tau = 6.28318531;
+const float a=.535,b=.84485,d=3.26,f=280.;
+float sat(float x){return clamp(x,0.,1.);}
+float hash(vec2 p){
+   vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+   p3+=dot(p3,p3.yzx+33.33);
+   return fract((p3.x+p3.y)*p3.z);
+}
+float n(vec2 p){
+  vec2 i=floor(p),q=fract(p);q=q*q*(3.-2.*q);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),q.x),mix(hash(i+vec2(0,1)),hash(i+1.),q.x),q.y);
+}
+float fb(vec2 p){
+  mat2 m=mat2(1.6,1.2,-1.2,1.6);
+  float h=.0,g=.5;
+  for(int i=0;i<6;i++){h+=g*n(p);p=m*p+23.45;g*=.505;}
+  return h;
+}
+float ang(vec2 p){return mod(atan(p.y,p.x)+tau,tau);}
+float depth(vec3 p){return p.y*b+p.z*a;}
+vec4 screen(vec3 p){
+  float z=depth(p);
+  vec2 q=vec2(p.x,p.y*a-p.z*b)*f/(1.-z/d);
+  return vec4((q+vec2(-10.,-15.)-frameShift)*fit/vec2(400.,-225.),-z*.55,1.);
+}
+vec2 plane(vec2 q,float z){
+  float y=(q.y*(1.-z*a/d)+b*z)/(a+q.y*b/d);
+  return vec2(q.x*(1.-(b*y+a*z)/d),y);
+}
+float snow(vec2 p){return .033+.022*(n(p*9.)-.5)+.010*(n(p*28.)-.5);}
+float shade(vec2 p){
+ float k=1.;
+ for(int j=0;j<2;j++){
+    vec2 v=p-cat[j].xy;
+    vec2 axis=vec2(cos(cat[j].w),sin(cat[j].w));
+    vec2 foot=v-axis*clamp(dot(v,axis),-.022,.028);
+    float h=max(0.,cat[j].z-.023);
+    vec2 shadow=v-vec2(.019,.018)-vec2(.13,.10)*h;
+    shadow-=axis*dot(axis,shadow)*.35;
+    k*=1.-.60*exp(-dot(foot,foot)*1220.-h*22.)-.34*exp(-dot(shadow,shadow)*468.-h*6.);
+ }
+ vec2 delta=p-plaything.xy;
+ return k*(1.-plaything.z*.54*exp(-dot(delta,delta)*950.));
+}
+
+// 每个位置沿指针走过的方向渐变。四季共用周期权重，整圈首尾和一阶导数相接。
+vec4 seasons(vec2 p){
+ float theta=fract(ang(p)/tau-zeroAngle);
+ float v=mod(phase-.88*theta,4.);
+ vec4 edge=smoothstep(vec4(0.,1.,2.,3.),vec4(.12,1.12,2.12,3.12),vec4(v));
+ return pinned+autoWeight*vec4(edge.xyz-edge.yzw,1.-edge.x+edge.w);
+}
+vec3 skyHue(){
+ return mat4x3(vec3(.015,.022,.031),vec3(.012,.029,.022),vec3(.045,.024,.012),vec3(.013,.022,.042))*atmosphere;
+}
+`,
+stars:`
+in vec2 uv;
+out vec4 frag;
+void main(){
+  vec3 c=vec3(.012,.013,.021);
+  vec2 p=(uv-.5)*vec2(800.,450.)/fit+vec2(400.,225.)+frameShift*vec2(1.,-1.);
+  float y=p.y-327.-.20*(p.x-400.);
+  float z=(y+85.*(fb(p*.008)-.5))/55.;
+  float g=exp(-z*z)*(fb(p*.035)*.7+.42*hash(p)+.2*hash(floor(p*vec2(.02,1.))));
+  c+=vec3(.164,.178,.25)*pow(g,1.75);
+  for(int i=0;i<3;i++){
+    vec2 u=p/(6.+float(i)*8.)+float(i)*26.;
+    vec2 cell=floor(u);
+    float power=pow(hash(cell+35.),6.);
+    vec2 w=fract(u)-vec2(.15+.7*hash(cell),.15+.7*hash(cell+7.3));
+    float r=length(w)*(6.+float(i)*8.);
+    float l=.24+.11*float(i);
+    c+=mix(vec3(.68,.77,1.),vec3(1.,.92,.82),hash(cell+16.))*power*(exp(-r*r/(l*l))+.115*exp(-r*r/(19.*l*l)))*(.4+.57*float(i)+1.5*g);
+  }
+  frag=vec4(c,1.);
+}
+`,
+plate:`
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D sky;
+vec3 brass=vec3(.93,.796,.55);
+void main(){
+ vec2 q=((uv-.5)/fit*vec2(800.,-450.)+vec2(10,15)+frameShift)/f;
+ if(q.y < -.65 || q.y > .84 || abs(q.x)>1.13){frag=vec4(texture(sky,uv).rgb+skyHue()*(1.-.6*length(uv-vec2(.49,.45))),1.);return;}
+ vec2 p=plane(q,0.);
+ float r=length(p), dir=ang(p);
+ vec3 c=texture(sky,uv).rgb+skyHue()*(1.-.6*length(uv-vec2(.49,.45)));
+ if(r<1.017){
+    float g=.5+.5*sin(880.*r);
+    float k=pow(abs(sin(dir*2.+.2)),12.);
+    c=vec3(.014,.015,.021)+vec3(.009*g+.031*k*(.6+g)+.012*cos(r*101.));
+    if(r>1.) c=vec3(.005)+vec3(.017)*k;
+    float tick=abs(fract(dir*60./tau+.5)-.5);
+    if(r>.977 && r<.999 && tick<.064) c=brass*(.4+.17*k);
+    vec4 s=seasons(p);
+    vec3 under=s.x*vec3(.115,.207,.083)+s.y*vec3(.092,.17,.008)+s.z*vec3(.225,.115,.053);
+    if(r<.985) c=mix(c,under/max(.001,1.-s.w),1.-s.w);
+    c*=.5+.5*smoothstep(.17,.28,r);
+ } else if(length(plane(q,-.075))<1.017) c=vec3(.003,.003,.006);
+ if(phase<1.||phase>=3.||pinned.w>0.){
+    vec2 w=plane(q,.033);w=plane(q,snow(w));
+    float rad=length(w);
+    vec3 ice=vec3(.65,.708,.819)+.113*(fb(42.*w)-.5)+.084*(n(w*7.)-.5)+.035*w.x;
+    ice*=.68+.32*smoothstep(.17,.28,rad);
+    ice*=shade(w);
+    ice*=1.-.46*smoothstep(.936,1.,rad);
+    float sn=seasons(w).w;
+    if(rad<.991) c=mix(c,ice,sn);
+    if(r>.954 && r<1. && rad>=.991) c+=vec3(.32,.335,.39)*sn*smoothstep(.954,.982,r);
+ }
+ vec2 h=plane(q,.055);
+ float m=length(h), k=.50+.39*pow(abs(sin(ang(h)-.6)),4.);
+ if(m<.19||r<.19||(abs(p.x)<.19 && h.y>0. && p.y<0.)){
+    c=vec3(.008,.008,.012)+vec3(.016*pow(abs(cos(ang(h)*2.)),9.));
+    if(m<.19 && m>.179) c=brass*k;
+    if(abs(m-.103)<.00175) c=brass*k*.48;
+    if(m>.19 && m<.196 && r<.19) c=brass*.12;
+    if(m<.02) c+=.025;
+ }
+ frag=vec4(max(c,vec3(0)),1.);
+}
+`,
+field:`
+out vec3 color;
+void main(){
+ int blade=gl_VertexID/5;
+ int j=gl_VertexID%5;
+ vec2 key=vec2(blade%1024,blade/1024);
+ float r=sqrt(.034+.93*hash(key)),phi=hash(key+77.33)*tau;
+ vec2 e=vec2(cos(phi),sin(phi)),p=r*e;
+ vec4 s=seasons(p);
+ if(s.x+s.y+s.z<.011){gl_Position=vec4(2.,2.,2.,1.);return;}
+ float h=hash(key+8.97), l=hash(key+72.63),o=hash(key+46.2);
+ float w=n(4.*p+vec2(-.67*t,.23*t))-.5;
+ float w2=n(p*vec2(7.,4.)+vec2(.81*t,-.37*t))-.5;
+ float billow=.5*sin(12.*p.x+5.*p.y+3.*w2-t*1.92)+.5*cos(10.*p.y+2.*p.x+t*2.14+5.*w);
+ float k=s.z;
+ vec2 wind=mix(vec2(.018*w+.009*billow,.019*w2),.039*vec2(w2*1.9+billow,w*1.8-billow*.64)+.029*vec2(-p.y,p.x),k);
+ float flatten=1.;
+ for(int i=0;i<2;i++){
+    vec2 d0=p-cat[i].xy;
+    float m=exp(-dot(d0,d0)*97.)*exp(-cat[i].z*4.);
+    wind+=d0*m*.62; flatten-=m*.91;
+ }
+ float shaft=dot(p,vec2(cos(spin*tau),sin(spin*tau)));
+ vec2 toToy=p-plaything.xy;
+ flatten*=1.-plaything.z*.94*exp(-dot(toToy,toToy)*189.);
+ float offset=dot(p,vec2(-sin(spin*tau),cos(spin*tau)));
+ flatten*=1.-.47*smoothstep(.18,.28,shaft)*exp(-offset*offset*510.);
+ float len=(.63+.65*h)*dot(s.xyz,vec3(.043,.067,.077))*(1.+.38*w+.13*billow)*max(.10,flatten);
+ vec2 tilt=wind+vec2(l-.5,o-.5)*(.017+.033*k);
+ float v=j<2?0.:(j==4?1.:.55);
+ float side=j==4?0.:(j%2==0?1.:-1.);
+ float width=bladeWidth*(.00118+.00045*l)*(1.-.8*v);
+ len*=.55+.45*smoothstep(.196,.255,r);tilt*=smoothstep(.186,.256,r);
+ vec3 pos= vec3(p+tilt*v*v*sat(len*23.),len*v);
+ pos.x+=side*width;
+ pos.z+=s.w*.032;
+ if(length(pos.xy)<.189)pos.z=-.006;
+ float light=(.70+.46*l+.27*o)*(.52+.54*v)*(.83+.32*smoothstep(.18,.46,r));
+ light*=1.-.28*smoothstep(.83,1.,r);
+ light*=.78+.12*w+.12*w2+.04*billow-.065*p.y;
+ light*=.49+.51*shade(p);
+ vec3 green=mix(vec3(.14,.26,.146),vec3(.30,.46,.237),h);
+ vec3 summer=mix(vec3(.103,.20,.039),vec3(.23,.355,.070),h);
+ vec3 wheat=mix(vec3(.354,.202,.099),vec3(.766,.544,.282),h);
+ wheat*=.91+.09*billow+.09*w;
+ color=(s.x*green+s.y*summer+s.z*wheat)/max(.1,s.x+s.y+s.z)*light;
+ color=mix(color,vec3(.76,.81,.92)*(.83+.27*l),s.w);
+ float edge=abs(fract(spin-phi/tau+.5)-.5);
+ color+=autoWeight*vec3(.28,.226,.077)*exp(-edge*37.)*v*(1.-k);
+ gl_Position=screen(pos);
+ vec2 pix=gl_Position.xy/fit*vec2(400.,-225.)+vec2(10.,15.)+frameShift;
+ if(length((pix+vec2(0.,13.3))*vec2(1.,1.82))<54. && pos.y<.01)gl_Position.z=.98;
+}
+`,
+motes:`
+out vec3 color;
+void main(){
+ int i=gl_VertexID/6,j=gl_VertexID%6;
+ vec2 key=vec2(i%256,i/256)+13.9;
+ float r=sqrt(.042+.91*hash(key)),phi=tau*hash(key+1.5);
+ float l=hash(key+2.5),w=hash(key+8.),seed=hash(key+24.5);
+ vec2 p=r*vec2(cos(phi),sin(phi));
+ vec4 s=seasons(p);
+ vec2 v=vec2((j==0||j==3||j==5)?-1.:1.,(j<2||j==3)?-1.:1.);
+ float z=.0, width=.0,stretch=1.,rot=.0;
+ vec3 c=vec3(0);
+ if(i<9000){
+   float k=(s.x+s.y*step(.948,l))*smoothstep(.075,.17,min(distance(p,cat[0].xy),distance(p,cat[1].xy)));
+   float wave=sin(t*2.7+phi*9.+r*4.);
+   z=k*(.046+.026*w)+.003;
+   p+=vec2(.011*wave,.009*cos(t*2.+r*4.));
+   c=vec3(.97,1.,.88)*(.56+.52*w+.18*wave);
+   width=.00132*k*(.43+seed);
+ } else if(i<14500){
+   float up=fract(seed+.20*t);
+   p+=vec2(-p.y,p.x)*(.28*up)+vec2(.024*sin(t*3.+phi),.012*cos(t*4.+phi));
+   z=.035+.35*up*(.55+w*.65);
+   width=.00112*s.z*(.55+w)*smoothstep(0.,.08,up)*(1.-smoothstep(.6,1.,up));
+   rot=t*(3.+l*6.)+phi*3.; stretch=1.6+1.55*seed;
+   c=vec3(1.,.77+.18*l,.47+.27*l)*(.81+.16*sin(rot));
+ } else if(i<23000){
+   float fall=fract(w-t*(.28+.17*l));
+   p*=1.18;
+   p+=.075*vec2(sin(t*1.5+seed*52.),cos(t+phi*7.));
+   z=.027+fall*(.35+.4*seed);
+   width=.00146*(.44+seed)*s.w*smoothstep(0.,.12,fall)*(1.-smoothstep(.78,1.,fall));
+   c=vec3(.86,.91,1.)*(.64+.65*l);
+ }else{
+   p*=.94;
+   z=.045+seed*.29+.055*cos(t*1.7+phi);
+   p+=.04*vec2(sin(t*1.5+phi),cos(t*1.2+seed));
+   width=(.002+.001*w)*s.y*pow(.5+.5*sin(t*3.+seed*82.),3.);
+   rot=sin(t*4.+3.*phi)*.6;
+   stretch=2.15;c=vec3(1.35,1.3,.62);
+ }
+ if(width<.00019){gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec4 q=screen(vec3(p,z));
+ if(i>=9000){
+   float fade=1.;
+   for(int index=0;index<2;index++){
+     vec2 delta=(q.xy-screen(vec3(cat[index].xy,cat[index].z+.072)).xy)/fit;
+     fade*=smoothstep(.056,.155,length(delta*vec2(1.,.54)));
+   }
+   width*=.16+.84*fade;
+ }
+ vec2 dx=mat2(cos(rot),sin(rot),-sin(rot),cos(rot))*(v*vec2(stretch,1.));
+ q.xy+=dx*width*fit*vec2(.72,1.27)/(1.+q.z*.5);
+ gl_Position=q;color=c;
+}
+`,
+form:`
+in vec3 sphere;
+in vec3 origin,axisX,axisY,axisZ,albedo;
+in float style;
+uniform float fluff;
+uniform vec4 groom;
+out vec3 strand;
+out vec3 local,normal,viewDir;
+flat out vec3 tint;
+flat out float mode;
+void main(){
+ vec3 root=sphere;
+ if(fluff>0.&&style==7.){
+    float lat=1.5707963*root.z;
+    root=vec3(normalize(root.xy)*cos(lat),sin(lat));
+ }
+ vec3 p=root;
+ if(style==1.) p.xy*=.94-.66*p.z;
+ if(style==5.) p.y*=1.+.15*p.x;
+ if(style==6.){
+   // 苹果脸颊与短鼻梁连成一体，侧面也保留微微突起的吻部。
+   float cheek=exp(-9.*(p.z+.29)*(p.z+.29));
+   p.y*=1.+.066*cheek-.056*p.z;
+   p.x+=.133*max(p.x,0.)*cheek*exp(-8.*p.y*p.y);
+ }
+ if(style==9.) p.xy*=.85-.59*p.z;
+
+ vec3 pos=origin+mat3(axisX,axisY,axisZ)*p;
+ local=root;
+ normal=mat3(axisX/dot(axisX,axisX),axisY/dot(axisY,axisY),axisZ/dot(axisZ,axisZ))*root;
+ vec3 growth=normalize(axisZ);
+ if(style==4.){
+    float z=p.z;
+    // 腹线轻轻下垂，靠近后腿更宽。按同一轮廓计算法线，让绒毛贴合肚子。
+    float belly=exp(-4.*(z+.08)*(z+.08));
+    float width=1.045+.31*z*z-.068*z;
+    float slope=.62*z-.068;
+    vec3 X=normalize(axisX),Y=normalize(axisY),Z=normalize(axisZ);
+    pos=origin+axisZ*z+axisX*(p.x*width+.084*belly)+axisY*p.y*width;
+    normal=p.x*X/length(axisX)+p.y*Y/length(axisY)
+      +Z*(z*width-(1.-z*z)*slope+.672*(z+.08)*belly*p.x)/length(axisZ);
+ }
+ // 用同一条三次曲线的切线和法线构建整根尾巴，尾尖收圆。
+ if(style==7.||style==8.){
+    float q=clamp(.5+asin(clamp(root.z,-1.,1.))/3.14159265,0.,1.);
+    float u=1.-q;
+    vec3 ab=axisX-origin,bc=axisY-axisX,cd=axisZ-axisY;
+    vec3 center=origin*u*u*u+3.*axisX*u*u*q+3.*axisY*u*q*q+axisZ*q*q*q;
+    vec3 T=normalize(u*u*ab+2.*u*q*bc+q*q*cd);
+    growth=T;
+    vec3 B=normalize(cross(ab,vec3(0.,0.,1.)));
+    vec3 A=normalize(cross(B,T));
+    vec2 ring=root.xy/max(length(root.xy),.00001);
+    vec3 radial=ring.x*A+ring.y*cross(T,A);
+    float radius=style==8.?mix(.0062,.0032,smoothstep(0.,.82,q)):
+       .00525*(1.-.22*q-.17*pow(q,4.));
+    float cap=smoothstep(.908,1.,q);
+    pos=center+radial*radius*sqrt(max(0.,1.-cap*cap));
+    normal=radial*(1.-cap)+T*cap;
+ }
+ strand=vec3(0.);
+ if(fluff>0.){
+   // 同一毛束的三个顶点共用毛根、朝向和色差，尖端顺着毛流收细。
+   int corner=gl_VertexID%3;
+   float tip=corner==2?1.:0.;
+   float side=corner==0?-1.:corner==1?1.:0.;
+   vec3 N=normalize(normal);
+   float seed=hash(root.xy*63.+root.z*15.);
+   float scatter=hash(root.zy*51.+root.x*21.);
+   float tuft=sin(23.*root.y+4.*root.x+3.*sin(7.*root.z));
+   float len=.0029,width=.00065;
+   vec3 comb=growth*.7;
+   bool dark=style==6.?albedo.r>.5:albedo.r<.3;
+   vec2 mood=dark?groom.zw:groom.xy;
+   if(style==6.){
+     float ruff=exp(-5.*(root.z+.38)*(root.z+.38));
+     float mask=1.-smoothstep(.26,.85,root.x+.13*(scatter-.5));
+     len=(.0047+.0047*ruff)*mask;
+     width=.00094*mask;
+     comb=-normalize(axisX)*.65+growth*(.33-.95*ruff);
+   }else if(style==4.){
+     len=.0069+.0013*root.x;
+     width=.00091;
+     comb=-growth*.94+normalize(axisX)*.39;
+   }else if(style==7.){
+     len=.0065*(1.-.74*smoothstep(.65,1.,sphere.z));
+     width=.00083;comb=growth*1.05;
+   }else if(style==1.){
+     len=.003*(1.-smoothstep(.1,.74,root.x));
+     comb=growth*1.18;
+   }else if(style==2.){
+     len=.0078;width=.0012;comb=-growth*.75;
+   }else if(style==5.){
+     len=.0021*smoothstep(-.4,.35,root.z);
+     comb=normalize(axisX)*.44;
+   }
+   // 轻抚时毛贴向身后，警觉生气时尾巴和背毛蓬起，腾空时沿身形后掠。
+   float raise=mood.x*(style==7.?.50:.28);
+   if(style==6.||style==4.||style==7.){
+     len*=1.+raise-.22*mood.y;
+     comb*=1.-.48*raise+.52*mood.y;
+   }
+   vec3 across=cross(N,comb);
+   vec3 flow=comb-N*dot(comb,N)+across*(.44*(scatter-.5)+.15*tuft);
+   vec3 dir=N+flow;
+   vec3 ribbon=cross(dir,vec3(0.,2.76,1.74)-pos);
+   ribbon/=max(.001,length(ribbon));
+   len*=.52+.61*seed+.10*tuft;
+   pos+=tip*len*dir+(1.-tip)*(ribbon*side*width*fluff-.00042*N);
+   normal=normalize(N+.18*flow+.09*across*tuft);
+   strand=vec3(side,tip,scatter-.5);
+ }
+ viewDir=vec3(0.,2.76,1.74)-pos;
+ tint=albedo;mode=style;
+ gl_Position=screen(pos);
+}
+`,
+coat:`
+in vec3 local,normal,viewDir;
+in vec3 strand;
+uniform float fluff;
+flat in vec3 tint;
+flat in float mode;
+out vec4 frag;
+float oval(vec2 p,vec2 center,vec2 radius){
+  float r=length((p-center)/radius);
+  float aa=max(.005,fwidth(r)*.53);
+  return 1.-smoothstep(1.-aa,1.+aa,r);
+}
+void main(){
+ vec3 p=normalize(local),N=normalize(normal),eye=normalize(viewDir);
+ float rim=pow(1.-clamp(dot(N,eye),0.,1.),2.);
+ vec3 L=normalize(vec3(-.4,.18,1.));
+ float sun=dot(N,L);
+ if(mode>=10.){
+   float yarn=0.;
+   if(mode==10.){
+     float u=p.z+.48*p.x-.17*p.y;
+     float v=p.y-.39*p.z+.55*p.x;
+     float line=mix(v,u,smoothstep(.35,.42,abs(v)));
+     yarn=.125*cos(line*39.)+.055*cos(line*76.);
+   }
+   frag=vec4(tint*(.83+.28*sun+yarn)+vec3(.31,.18,.12)*rim,1.);
+   return;
+ }
+ if(mode==3.||mode==8.||mode==9.){
+   vec3 R=reflect(-eye,N);
+   float gloss=pow(max(0.,dot(R,L)),12.)+.61*pow(max(0.,dot(R,normalize(vec3(.8,-.2,.6)))),8.);
+   float edge=pow(1.-abs(dot(N,eye)),3.);
+   vec3 metal=tint*(.75+.24*sun+.08*R.z)+vec3(1.,.88,.62)*(.56*gloss+.27*edge);
+   if(mode==8.)metal+=tint*(.18+.08*cos(p.z*17.-spin*tau));
+   frag=vec4(metal,1.);return;
+ }
+ bool dark=mode==6.?tint.r>.5:tint.r<.3;
+ vec3 base=tint;
+ if(mode==6.)base=dark?vec3(.008,.011,.022):vec3(1.035,.961,.815);
+ if(mode==1.){
+   float inside=smoothstep(.36,.58,p.x)*smoothstep(-.57,-.29,p.z)*(1.-smoothstep(.64,.87,p.z))
+      *(1.-smoothstep(.49,.70,abs(p.y)));
+   base=mix(base,dark?vec3(.32,.18,.29):vec3(1.,.62,.59),inside);
+ }
+ // 暖白主光、冷色轮廓光和金针靠近时的反光。保留暗部与脚底的层次。
+ vec3 pos=vec3(0.,2.76,1.74)-viewDir;
+ vec2 ray=vec2(cos(spin*tau),sin(spin*tau));
+ vec2 shaft=ray*clamp(dot(pos.xy,ray),0.,1.)-pos.xy;
+ float gold=exp(-dot(shaft,shaft)*37.)*(.32+.68*max(0.,dot(N,normalize(vec3(shaft,.044)))));
+ float key=.5+.5*dot(N,normalize(vec3(-.68,-.44,.84)));
+ float back=smoothstep(-.58,.89,dot(N,normalize(vec3(.58,-.72,.67))));
+ float glint=pow(max(0.,dot(N,normalize(L+eye))),11.);
+ float bounce=atmosphere.w*.06+.03*atmosphere.x;
+ vec3 col;
+ if(dark){
+    col=base*(.42+key)+vec3(.009,.013,.027)*(key*key+bounce)+vec3(.017,.023,.039)*glint;
+    col+=vec3(.28,.47,.91)*rim*(.16+back*1.48)+vec3(.34,.20,.065)*gold*(.04+rim);
+ }else{
+    col=base*(.776+.149*key+.036*sun+.27*bounce)+vec3(.043,.04,.025);
+    col+=vec3(.048,.056,.065)*glint+vec3(.25,.21,.15)*rim*(.51+back)+vec3(.081,.064,.034)*gold;
+ }
+ if(fluff>0.){
+   float tip=strand.y,grain=strand.z;
+   float edge=pow(1.-abs(dot(N,eye)),1.45);
+   if(dark){
+      col=col*.51+vec3(.043,.050,.072)*(.50+key+.72*grain)
+          +vec3(.21,.29,.46)*(edge*(.14+.56*back)+.145*tip);
+   }else{
+      col*=.84+.147*tip+.113*grain;
+      col+=vec3(.13,.104,.07)*(edge+.6*back);
+   }
+   float alpha=(.96-.41*tip)*(1.-.52*abs(strand.x));
+   frag=vec4(col,alpha);return;
+ }
+ if(mode==5.&&p.z<-.2){
+   vec2 toe=vec2(p.x,abs(p.y));
+   float pads=max(oval(toe,vec2(-.18,0.),vec2(.32,.44)),
+       max(oval(toe,vec2(.47,0.),vec2(.17,.16)),oval(toe,vec2(.32,.42),vec2(.145,.15))));
+   col=mix(col,dark?vec3(.52,.33,.43):vec3(1.,.58,.56),pads);
+ }
+ if(mode==6.&&p.x>.13){
+   vec2 q=vec2(abs(p.y),p.z);
+   float closed=smoothstep(.13,.92,tint.g);
+   vec2 blush=(q-vec2(.58,-.23))/vec2(.225,.139);
+   col=mix(col,dark?vec3(.69,.30,.38):vec3(1.,.45,.40),
+       exp(-dot(blush,blush))*(.46+.21*closed));
+   // 两层虹膜、偏向光源的高光，眯眼时沿弧线收成弯月。
+   float dx=q.x-.437;
+   vec2 ec=vec2(.437,.047+closed*(.039-2.8*dx*dx)+tint.b*.62*dx);
+   vec2 size=vec2(.177,mix(.209-.090*tint.b,.041,closed));
+   vec2 e=(q-ec)/size;
+   float lid=oval(q,ec,size);
+   vec3 ink=vec3(.084,.043,.048);
+   vec3 iris=dark?vec3(1.,.76,.38):vec3(.58,.30,.14);
+   vec3 pupil=mix(dark?vec3(.034,.026,.048):ink,iris,
+     smoothstep(.51,.90,length(e+vec2(0.,.115)))*(dark?.99:.68));
+   float shine=oval(e,vec2(-sign(p.y)*.27,.36),vec2(.29));
+   pupil=mix(pupil,vec3(1.,.99,.94),shine);
+   col=mix(col,mix(pupil,dark?vec3(.99,.81,.58):ink,closed),lid);
+   // 小小的倒三角鼻，嘴角向上收。
+   vec2 tip=vec2(q.x,q.y+.201);
+   float nose=oval(tip,vec2(0.),vec2(max(.047,.106+.43*tip.y),.076));
+   float lip=oval(q,vec2(.103,-.377+7.*(q.x-.103)*(q.x-.103)),vec2(.112,.036));
+   float line=oval(q,vec2(0.,-.274),vec2(.028,.072));
+   col=mix(col,dark?vec3(.83,.65,.61):vec3(.33,.133,.12),max(line,lip));
+   col=mix(col,dark?vec3(1.,.64,.62):vec3(.72,.27,.25),nose);
+ }
+ // 中间帧的透明度通道只给白猫留一张轮廓蒙版，避免让积雪和星星一起泛光。
+ frag=vec4(col,dark?1.:0.);
+}
+`,
+post:`
+in vec2 uv;
+uniform sampler2D img;
+out vec4 frag;
+vec4 blur(float level){
+ vec4 c=vec4(0.);
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+   vec2 xy=uv+vec2(i,j)*exp2(level)/vec2(textureSize(img,0));
+   c+=textureLod(img,xy,level);
+ }
+ return c/9.;
+}
+void main(){
+ vec4 pixel=texture(img,uv);
+ vec3 c=pixel.rgb;
+ vec4 nearLight=blur(2.3),farLight=blur(4.15);
+ vec3 sm=nearLight.rgb,lg=farLight.rgb;
+ vec3 glow=max(vec3(0.),sm-.69)*.13+max(vec3(0.),lg-.60)*.055;
+ c=c*.928+.045*sm+.026*lg+glow;
+ float halo=.43*(1.-nearLight.a)+.29*(1.-farLight.a);
+ c+=vec3(1.,.73,.36)*halo*(.045+.955*pixel.a)*(.91+.09*sin(t*3.8));
+ float v=length((uv-.5)*vec2(1.1,.84));
+ c*=1.-.29*smoothstep(.32,.738,v);
+ c+=.003*(hash(gl_FragCoord.xy)-.5);
+ 
+ frag=vec4(c,1.);
+}
+`
+};
+// 自动轮转与场景时间分离。手动选季时，先柔和地混合到目标，再从静止的位置接续。
+const {sin,cos,PI,max,min,hypot}=Math, tau=PI*2;
+const clamp=x=>min(1,max(0,x)), ease=x=>.5-.5*cos(PI*clamp(x));
+const smooth=x=>clamp(x)**2*(3-2*clamp(x));
+const fract=x=>x-Math.floor(x);
+function weightsAt(phase,angle){
+  const v=phase-.88*angle,i=(Math.floor(v)+4)%4;
+  const k=smooth(fract(v)/.12),weights=[0,0,0,0];
+  weights[i]=k;weights[(i+3)%4]=1-k;
+  return weights;
+}
+function seasonClock(){
+  let phase=.96,zero=0,seconds=24,rate=1/seconds,held=0;
+  let restarting=false,resume=1;
+  let weights=[0,0,0,0],blend=null;
+  const state={};
+  // 以缓启动曲线的积分预测未来扫角，恢复轮转时仍能提前发现指针。
+  const integral=x=>x*x*x*(1-.5*x);
+  function travel(dt){
+    const next=min(1,resume+dt/6);
+    return dt-6*(next-resume-integral(next)+integral(resume));
+  }
+  function ahead(dt){
+    if(held)return 0;
+    const mean=1/seconds+(rate-1/seconds)*(-Math.expm1(-dt/1.6))*1.6/dt;
+    return travel(dt)*mean*tau;
+  }
+  function transition(k){
+    restarting=false;
+    if(!k&&held)resume=0;
+    if(!k && held && !blend){
+      zero=fract(phase+zero);
+      phase=held%4;weights=[0,0,0,0];
+    }else{
+      blend={from:weights.slice(),to:[1,2,3,4].map(i=>Number(k===i)),age:0};
+    }
+    held=k;
+  }
+  function advance(dt){
+    rate+=(1/seconds-rate)*(-Math.expm1(-dt/1.6));
+    if(!held){
+      // 解锁单季后用一小段缓启动，让刚落在指针前方的猫有时间反应。
+      phase=(phase+travel(dt)*rate)%4;
+      resume=min(1,resume+dt/6);
+    }
+    if(blend){
+      blend.age+=dt;
+      const a=ease(blend.age/2.8);
+      weights=blend.to.map((x,i)=>blend.from[i]*(1-a)+x*a);
+      if(a>=1){blend=null;if(restarting)transition(0)}
+    }
+    const amount=max(0,1-weights.reduce((s,x)=>s+x,0));
+    const tint=[0,0,0,0];
+    const k=smooth(fract(phase)),i=Math.floor(phase);
+    tint[i]=k;tint[(i+3)%4]=1-k;
+    const atmosphere=tint.map((x,i)=>amount*x+weights[i]);
+    Object.assign(state,{phase,zero,hand:fract(phase+zero),pinned:weights,amount,atmosphere,held,ahead});
+    return state;
+  }
+  function snapshot(){return {phase,zero,seconds,rate,held,restarting,resume,weights,blend}}
+  function restore(s){
+    ({phase,zero,seconds,rate,held,restarting,resume,weights,blend}=s);
+    return advance(0);
+  }
+  return {advance,transition,snapshot,restore,spring(){transition(1);restarting=true},get held(){return held},get speed(){return seconds},
+    slower(){seconds=seconds===24?36:seconds===36?48:24}};
+}
+function snowLevel(state,x,y){
+  const az=fract(Math.atan2(y,x)/tau-state.zero);
+  return .033*(state.pinned[3]+state.amount*weightsAt(state.phase,az)[3]);
+}
+
+// 表盘坐标以盘半径为 1，角度沿指针运动方向增加。种子用于回放和测试。
+const turnAngle=a=>Math.atan2(sin(a),cos(a));
+const lerp=(a,b,k)=>a+(b-a)*k;
+const limit=(x,n)=>min(n,max(-n,x));
+const pulse=(x,a,b,c,d)=>ease((x-a)/(b-a))-ease((x-c)/(d-c));
+// 两端短暂加速和减速，中段保留匀速。用于接续地面支撑与空中的抛物线。
+function glideTime(u,edge){
+  const x=min(u,1-u);
+  const k=(x<edge?x*x/(2*edge):x-edge*.5)/(1-edge);
+  return u<.5?k:1-k;
+}
+const gatherTime=.36,settleTime=.43,catchTime=.23;
+const polar=(r,a)=>({x:r*cos(a),y:r*sin(a)});
+const azimuth=p=>Math.atan2(p.y,p.x);
+const radius=p=>hypot(p.x,p.y);
+const distance=(a,b)=>hypot(a.x-b.x,a.y-b.y);
+function onDial(p,low=.26,high=.927){
+  return polar(max(low,min(high,radius(p))),azimuth(p));
+}
+function createCats(seed=Math.random()*4294967296){
+  function random(lo=0,hi=1){
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+    return lerp(lo,hi,seed/4294967296);
+  }
+  let time=0,lastHand,meeting=null,cool=0,seek=0,hover=null,toy=null,ahead,focus=0,reunion=false;
+  const pair=[0,1].map(j=>({
+    x:j?.308:-.087,y:j?.55:.592,face:j?PI-.1:-.1,id:j,
+    target:{x:.11,y:.57},pace:random(.083,.108),speed:0,step:random(),turn:0,
+    rest:0,sit:0,sniff:0,gaze:0,nose:0,rub:0,paw:0,air:0,arc:0,
+    compress:0,stretch:0,walk:0,lean:0,jump:null,watch:null,lock:0,blinkAt:random(1,4),
+    recent:[],bend:j?1:-1,patience:random(5.3,6.4),stress:0,madTill:0,anger:0,
+    petTill:0,pet:0,lift:0,held:null,drop:null,caught:null,swing:0,notice:0,signal:0,signalAt:-9,
+    flightPhase:0,leapPhase:-1,leadPaw:j?1:-1,attention:0,bite:0,swatAt:-10,stalk:0,ready:0,ear:0,orient:0,glance:0
+  }));
+  function wander(c,other,leaving=false){
+    // 按面积采样，从一组候选落点中偏向新区域，同时保留短距离闲逛。
+    const long=random()<.57;
+    let best=-Infinity;
+    for(let n=0;n<20;n++){
+      const pt=polar(Math.sqrt(random(.28**2,.916**2)),random(-PI,PI));
+      const dist=distance(pt,c),dir=Math.atan2(pt.y-c.y,pt.x-c.x);
+      if(dist<.18||Math.abs(turnAngle(azimuth(pt)-lastHand))*radius(pt)<.125)continue;
+      const fresh=Math.min(.82,...c.recent.map(p=>distance(p,pt)));
+      const away=cos(dir-Math.atan2(other.y-c.y,other.x-c.x));
+      const score=random()+fresh*.86+.19*cos(dir-c.face)
+        -(leaving?max(0,away)*1.7:0)-Math.abs(dist-(long?1.03:.39))*.85;
+      if(score>best){c.target=pt;best=score}
+    }
+    c.recent.push({x:c.x,y:c.y});if(c.recent.length>5)c.recent.shift();
+    c.pace=random(.084,.144);c.rest=0;c.bend=0;
+  }
+  function separate(){
+    const retry=reunion&&meeting?.age<1.4;
+    meeting=null;cool=time+(retry?.5:5);seek=retry?time:time+random(21,33);
+    if(!retry)reunion=false;
+    pair.forEach((c,j)=>wander(c,pair[1-j],true));
+  }
+  function interrupt(){
+    reunion=false;if(meeting)separate();
+    cool=max(cool,time+1.9);seek=max(seek,time+5);
+  }
+  function signal(c,kind){c.signal=kind;c.signalAt=time}
+  function annoy(c,value){
+    c.stress+=value;
+    if(c.stress<c.patience)return false;
+    c.stress=0;c.madTill=time+random(5.4,7.4);c.petTill=0;
+    if(toy?.id===c.id)toy=null;
+    interrupt();wander(c,pair[1-c.id],true);signal(c,-1);
+    return true;
+  }
+  // 小鱼落到地面，毛线球按实际位移滚动，碰到盘边或转轴时反弹。
+  function offer(kind){
+    if(kind==='together'){
+      toy=null;reunion=true;cool=seek=time-.1;
+      for(const c of pair){c.petTill=c.rest=0;c.bend=0}
+      if(meeting)Object.assign(meeting,{style:2,age:0,duration:5.8,happy:false});
+      return true;
+    }
+    if(kind==='yarn'&&toy?.kind===kind){toy=null;return true}
+    const c=kind==='fish'?(pair.find(p=>p.madTill>time)||pair[focus]):pair[focus];
+    if(c.held||c.drop)return false;
+    interrupt();c.petTill=c.rest=0;c.bend=0;
+    const ball=kind==='yarn',offset=polar(ball?.17:.125,c.face);
+    let point=onDial({x:c.x+offset.x,y:c.y+offset.y},.277,.9);
+    if(distance(c,point)<.095||distance(pair[1-c.id],point)<.1){
+      const ang=azimuth(c)+.169/radius(c);
+      point=polar(radius(c),ang);
+      if(distance(pair[1-c.id],point)<.1)point=polar(radius(c),2*azimuth(c)-ang);
+    }
+    toy={...point,kind,id:c.id,until:time+(ball?32:24),vx:0,vy:0,roll:0,
+      angle:ball?c.face:0,age:0,meal:0,next:time+.5};
+    if(ball)kick(toy,c.face,.24);
+    return true;
+  }
+  function kick(ball,angle,speed){
+    ball.vx=speed*cos(angle);ball.vy=speed*sin(angle);
+    ball.angle=angle;ball.next=time+.52;
+  }
+  function playTick(dt){
+    if(!toy?.kind)return;
+    const item=toy;item.age+=dt;
+    if(item.kind==='yarn'){
+      const fade=Math.exp(-dt*1.95);
+      item.vx*=fade;item.vy*=fade;
+      item.x+=item.vx*dt;item.y+=item.vy*dt;
+      item.roll+=hypot(item.vx,item.vy)*dt/.023;
+      // 另一只猫也能接球。用沿身体中线的最近点挡球，避免球滚穿猫咪。
+      for(const p of pair){
+        if(p.held||p.drop||p.arc>.042)continue;
+        const dx=item.x-p.x,dy=item.y-p.y,fx=cos(p.face),fy=sin(p.face);
+        const t=limit(dx*fx+dy*fy,.029),x=dx-t*fx,y=dy-t*fy,d=hypot(x,y);
+        if(time>item.next&&p.madTill<time&&!p.jump&&!p.watch&&
+           dx*fx+dy*fy>.046&&hypot(dx,dy)<.082)item.id=p.id;
+        if(d<.042&&d>0){
+          item.x+=x*(.042/d-1);item.y+=y*(.042/d-1);
+          const dot=min(0,item.vx*x+item.vy*y)/(d*d);
+          item.vx-=1.35*dot*x;item.vy-=1.35*dot*y;
+        }
+      }
+      const r=radius(item);
+      if(r<.236||r>.942){
+        const normal=polar(1,azimuth(item)),bounce=1.67*(normal.x*item.vx+normal.y*item.vy);
+        item.vx-=bounce*normal.x;item.vy-=bounce*normal.y;
+        Object.assign(item,onDial(item,.236,.942));item.angle=Math.atan2(item.vy,item.vx);
+      }
+    }
+    const c=pair[item.id],other=pair[1-item.id];
+    if(c.held||c.drop||c.watch||c.jump||item.age<.4)return;
+    const dir=Math.atan2(item.y-c.y,item.x-c.x);
+    if(distance(c,item)>.081||cos(dir-c.face)<.78)return;
+    if(item.kind==='fish'){
+      item.meal+=dt;
+      if(item.meal>1.62){
+        signal(c,1);c.stress=c.madTill=0;c.petTill=time+1.45;toy=null;
+      }
+    }else if(time>item.next&&c.madTill<time){
+      const aim=Math.atan2(other.y-item.y,other.x-item.x);
+      const pass=distance(other,item)<.85&&other.madTill<time;
+      const angle=(pass?aim:c.face)+random(-.42,.42);
+      c.swatAt=time;kick(item,angle,random(.45,.76));
+      if(pass)item.id=other.id;
+    }
+  }
+  // 用户输入只更改意图，姿势、落地和情绪都在模拟步中连续变化。
+  function input(action,id,point){
+    const c=pair[id];
+    if(action==='yarn'||action==='fish'||action==='together')return offer(action);
+    if(action==='clear'){toy=null;reunion=false;return true}
+    if(action==='hover'){hover=point;return true}
+    if(action==='release'){
+      if(!c?.held)return false;
+      c.drop={age:0,from:c.lift,start:{x:c.x,y:c.y},target:c.held};
+      c.held=null;
+      return true;
+    }
+    if(action==='move'&&c?.held){c.held=onDial(point,0,.93);return true}
+    if(action==='call'&&toy?.kind==='yarn'){
+      const angle=Math.atan2(point.y-toy.y,point.x-toy.x);
+      kick(toy,angle,min(1.25,max(.44,2.1*distance(toy,point))));
+      toy.until=time+32;
+      toy.id=distance(pair[1],point)<distance(pair[0],point)?1:0;
+      return true;
+    }
+    if(action==='call'){
+      const choices=pair.filter(p=>!p.held&&!p.drop&&p.madTill<=time);
+      choices.sort((a,b)=>distance(a,point)-distance(b,point));
+      if(!choices.length)return false;
+      const chosen=choices.find(p=>p.id===toy?.id&&toy.until>time+3.8)||choices[0];
+      interrupt();chosen.rest=0;chosen.bend=0;
+      toy={...onDial(point),id:chosen.id,until:time+max(5,distance(chosen,point)/.173+2)};
+      return true;
+    }
+    if(!c)return false;
+    focus=id;
+    if(c.madTill>time){if(time-c.signalAt>.7)signal(c,-1);return false}
+    if(c.held||c.drop)return false;
+    if(action==='pet'){
+      if(c.jump||c.watch)return false;
+      interrupt();if(toy?.id===id)toy=null;
+      if(!annoy(c,1)){
+        c.petTill=time+1.46;c.rest=0;signal(c,1);
+      }
+      return true;
+    }
+    if(action==='grab'){
+      interrupt();toy=null;
+      if(annoy(c,1.65))return false;
+      // 在腾空中接住时保留原来四肢和尾巴的姿势，再逐渐放松到悬垂状态。
+      if(c.jump)c.caught={at:time,phase:c.leapPhase,arc:c.arc,air:c.air,compress:c.compress,stretch:c.stretch,
+        support:c.jump.support};
+      c.held={x:c.x,y:c.y};c.lift=max(c.arc,.001);
+      c.jump=c.watch=null;c.flightPhase=c.arc=c.compress=c.stretch=c.air=0;
+      c.leapPhase=-1;
+      c.petTill=c.rest=c.speed=c.turn=0;
+      return true;
+    }
+    return false;
+  }
+  function carry(c,other,hand,dt){
+    const oldX=c.x;
+    if(c.caught&&time-c.caught.at>=catchTime)c.caught=null;
+    if(c.held){
+      const k=1-Math.exp(-dt*18);
+      c.x=lerp(c.x,c.held.x,k);c.y=lerp(c.y,c.held.y,k);
+      c.lift=lerp(c.lift,.205+.005*sin(time*3),1-Math.exp(-dt*8));
+      c.face=turnAngle(c.face+limit(turnAngle(PI/2-c.face),dt*3.5));
+      if(annoy(c,.76*dt))input('release',c.id);
+    }else if(c.drop){
+      const d=c.drop;d.age+=dt;
+      if(!d.goal){
+        // 在松手点附近选取落地时不压到麦穗、同伴或转轴的位置。
+        const origin=onDial(d.target),touchAngle=hand+ahead(.39);
+        let best=Infinity;
+        for(const dr of [0,.08,-.08,.16,-.16]){
+          const r=min(.923,max(.267,radius(origin)+dr));
+          const safeFront=.127+r*(ahead(.78+gatherTime)-ahead(.39))+.5*max(0,r*ahead(.865)-.139);
+          for(let i=-17;i<=17;i++){
+            const angle=azimuth(origin)+.032*i/r;
+            const gap=turnAngle(angle-touchAngle)*r,pt=polar(r,angle);
+            if((gap>-.127&&gap<safeFront)||distance(pt,other)<.158)continue;
+            const cost=distance(pt,origin);
+            if(cost<best){d.goal=pt;best=cost}
+          }
+        }
+        d.goal??=origin;
+      }
+      const p=smooth(d.age/.35);
+      c.x=lerp(d.start.x,d.goal.x,p);c.y=lerp(d.start.y,d.goal.y,p);
+      c.lift=d.from*(1-clamp(d.age/.39)**2)+max(0,.18-d.from)*sin(PI*clamp(d.age/.39));
+      c.compress=.82*pulse(d.age,.31,.445,.47,.78);
+      if(d.age>=.78){c.drop=null;c.compress=0;wander(c,other);c.lock=time}
+    }
+    c.swing=lerp(c.swing,limit((oldX-c.x)/dt,.95),1-Math.exp(-dt*8));
+  }
+  // 依转速、步速和需要转过的角度预测来针。先看，再用弧形碎步调转身体。
+  function leap(c,other,hand,omega,dt){
+    if(c.held||c.drop)return;
+    const r=radius(c),angle=azimuth(c),gap=turnAngle(angle-hand)*r;
+    const moving=omega>1e-7;
+    const closing=c.speed*sin(angle-c.face);
+    if(c.watch&&((!moving&&Math.abs(gap)>.15)||(moving&&c.watch.side<0))){
+      c.watch=null;c.turn=limit(c.turn,1.4);
+    }
+    if(!c.jump&&!c.watch&&time>c.lock){
+      const side=gap<0?-1:1;
+      const heading=hand-side*PI/2;
+      // 选择到预计起跳方向的短弧，跨过零度也保持原来的转身方向。
+      const forecast=omega*1.32;
+      const turn=turnAngle(heading+forecast-c.face)-forecast;
+      const duration=.5+.445*Math.abs(turn);
+      const lead=duration+.91;
+      const anticipate=moving&&gap>=0&&gap<.120+r*ahead(lead)+.38*max(0,closing);
+      // 锁定单季后，能从同一侧够到玩具时，留在原地探爪，避免来回越杆。
+      const toyGap=toy?.id===c.id?turnAngle(azimuth(toy)-hand)*radius(toy):null;
+      const sameSide=toyGap!==null&&toyGap*side>=0&&Math.abs(toyGap)<.36;
+      const crossing=!moving&&!sameSide&&gap*closing>.00012&&Math.abs(gap)<.126+.22*c.speed&&!c.yielding;
+      if(anticipate||crossing){
+        if(meeting)separate();
+        const bat=random()<.43,effort=random();
+        c.watch={side,age:0,from:c.face,turn,hand,duration,pace:c.speed,bat,
+          height:.144+.012*effort,flight:.775+.045*effort+random(.005,.045)};
+        c.rest=c.petTill=0;
+      }
+    }
+    c.orient=0;
+    if(c.watch){
+      const w=c.watch;w.age+=dt;
+      if(w.delay===undefined)w.delay=.22;
+      const u=clamp((w.age-w.delay)/w.duration),p=smooth(u);
+      const before=c.face;
+      c.face=turnAngle(w.from+(w.turn+turnAngle(hand-w.hand))*p);
+      c.turn=turnAngle(c.face-before)/dt;
+      c.attention=limit((w.turn+turnAngle(hand-w.hand))*(1-p),.78);
+      // 在安全的径向小弧上换脚，避免原地旋转和临起跳时突然滑动。
+      const radialSpeed=w.pace*cos(w.from-angle)*Math.exp(-w.age*4.6)
+        +.029*Math.abs(c.turn)*cos(c.face-angle);
+      // 刚放下或反向越过静止杆后若重新开转，边侧移边对准，留出完整蓄力时间。
+      const remaining=max(0,w.delay+w.duration-w.age);
+      const travel=r*ahead(w.flight);
+      // 外圈指针扫过得更远，提早起跳，给猫留足向前越过杆身的距离。
+      const clearance=.116+.5*max(0,travel-.139);
+      const margin=clearance+r*ahead(remaining+gatherTime)-gap;
+      const sidestep=moving&&w.side>0&&remaining>0?min(.285,max(0,margin)/(remaining+.04)):0;
+      c.orient=hypot(radialSpeed,sidestep);
+      Object.assign(c,polar(min(.924,max(.264,r+radialSpeed*dt)),angle+sidestep*dt/r));
+      if(p===1&&(!moving||w.side<0||gap<clearance+.001+r*ahead(gatherTime))){
+        const theta=hand+ahead(gatherTime+w.flight)-w.side*clearance/r;
+        const separation=distance(other,polar(r,theta));
+        const avoid=smooth((.18-separation)/.132);
+        const radial=r>.737?-1:r<.455?1:r>radius(other)?1:-1;
+        const dr=limit(radial*.143*avoid+random(-.013,.013),.15);
+        c.leadPaw=c.step>.5?1:-1;
+        c.jump={age:0,side:w.side,r,angle,offset:0,progress:0,clearance,
+          launchFace:hand+ahead(gatherTime)-w.side*PI/2,
+          dr:max(.262-r,min(.924-r,dr)),delay:smooth((.096-Math.abs(gap))/.065),
+          flight:w.flight,height:w.height};
+        c.watch=null;c.turn=0;
+      }
+    }
+    const jump=c.jump;
+    if(!jump)return;
+    const {side,flight}=jump;
+    jump.age+=dt;
+    const liftTime=jump.age-gatherTime,landTime=liftTime-flight;
+    const phase=c.leapPhase=liftTime/flight,u=c.flightPhase=clamp(phase);
+    const p=glideTime(u,.103)**(1+jump.delay);
+    const arcTime=glideTime(u,.072);
+    c.air=4*arcTime*(1-arcTime);c.arc=c.air*jump.height;
+    // 压髋后前胸先抬，越杆时展腹，前爪承重后再把重心交给后腿。
+    c.compress=pulse(jump.age,0,.201,.228,.394)
+      +.89*pulse(landTime,-.014,.114,.13,settleTime);
+    c.stretch=pulse(phase,-.16,.086,.19,.50)-.90*pulse(phase,.46,.83,.965,1.18);
+    if(u===0)c.face=turnAngle(hand-side*PI/2);
+    else if(u<1)c.face=turnAngle(c.face+omega*dt*(1-u));
+    const remaining=(1-u)*flight;
+    // 跨过触地时刻的最后一步只算空中的那部分，防止脚掌随指针又向前挪一帧。
+    const landingHand=hand+(remaining>0?ahead(remaining):-omega*min(dt,landTime));
+    const end=turnAngle(landingHand-jump.angle)
+      -side*(side<0?.145:jump.clearance)/jump.r;
+    const target=-side*max(.043/jump.r,-side*end);
+    const gain=(p-jump.progress)/max(1e-7,1-jump.progress);
+    jump.offset+=limit(gain*(target-jump.offset),dt*.445/jump.r);
+    jump.progress=p;
+    if(gain>0)Object.assign(c,polar(jump.r+p*jump.dr,jump.angle+jump.offset));
+    // 蹬离和落地时，爪垫的支点独立于身体。落点沿用越杆轨迹的限速和末端朝向。
+    // 相对身体记录，半空被抱起时能把姿势一起带走。
+    if(u<.19||u>.79){
+      const landing=u>.79;
+      const endAngle=jump.angle+jump.offset+limit(target-jump.offset,remaining*.445/jump.r);
+      const point=landing?polar(jump.r+jump.dr,endAngle):polar(jump.r,jump.angle);
+      jump.support={dx:point.x-c.x,dy:point.y-c.y,
+        yaw:landing?omega*remaining*(1-u)*.5:turnAngle(jump.launchFace-c.face)};
+    }else jump.support=null;
+    if(landTime>=settleTime){
+      c.jump=null;c.flightPhase=0;c.leapPhase=-1;c.lock=time+.14;
+      if(!moving&&time<seek){
+        c.rest=time+random(2.7,4.1);c.down=time;c.sitting=random()<.5;
+      }
+    }
+  }
+  function steer(c,goal){
+    const r=radius(c),angle=azimuth(c),direct=Math.atan2(goal.y-c.y,goal.x-c.x);
+    const delta=turnAngle(direct-angle),proj=-r*cos(delta);
+    // 短距离会面时，允许走进转轴外侧的缓冲带，避免两只猫沿同一切线绕圈。
+    const clearance=distance(c,goal)<.23?.257:.30;
+    if(meeting||proj<=0||proj>=distance(c,goal)||Math.abs(r*sin(delta))>clearance){c.bend=0;return direct}
+    // 绕开轴帽，记住正在绕行的一侧，避免在径向相反时来回掉头。
+    if(!c.bend)c.bend=delta>0?1:-1;
+    const tangent=r<.3?PI/2-.22:PI-Math.asin(.30/r);
+    return angle+c.bend*tangent;
+  }
+  function tick(dt,hand,omega){
+    time+=dt;
+    const [a,b]=pair;
+    if(toy&&time>=toy.until)toy=null;
+    playTick(dt);
+    const across=c=>c.y*cos(hand)-c.x*sin(hand);
+    a.yielding=b.yielding=false;
+    if(omega<1e-7&&time>=seek&&across(a)*across(b)<0&&distance(a,b)<.6){
+      (Math.abs(across(a))>Math.abs(across(b))?a:b).yielding=true;
+    }
+    for(const c of pair){
+      const other=pair[1-c.id];
+      if(c.held||c.drop)carry(c,other,hand,dt);
+      else leap(c,other,hand,omega,dt);
+    }
+    const busy=c=>c.held||c.drop||c.jump||c.watch||c.petTill>time||c.madTill>time;
+    const free=!busy(a)&&!busy(b)&&!toy;
+    if(!meeting&&free&&time>cool&&distance(a,b)<.159){
+      meeting={age:0,duration:random(4.25,5.45),who:random()<.5?1:0,style:Math.floor(random(0,3))};
+      if(reunion){meeting.style=2;meeting.duration=5.8}
+      a.rest=b.rest=0;
+    }
+    if(meeting){
+      const axis=Math.atan2(b.y-a.y,b.x-a.x);
+      if(Math.abs(turnAngle(a.face-axis))<.29&&Math.abs(turnAngle(b.face-axis-PI))<.29)meeting.age+=dt;
+      if(reunion&&meeting.age>=1.39&&!meeting.happy){
+        meeting.happy=true;signal(a,1);signal(b,1);
+      }
+      if(meeting.age>meeting.duration||distance(a,b)>.205)separate();
+    }
+    for(const c of pair){
+      const j=c.id,other=pair[1-j],lifted=c.held||c.drop,alert=c.watch||c.jump;
+      const angry=c.madTill>time,petting=c.petTill>time&&!alert&&!lifted;
+      if(!c.held)c.stress=max(0,c.stress-dt*.39);
+      const lure=toy?.id===j&&(!angry||toy.kind==='fish')?toy:null;
+      const together=meeting||free&&time>=seek;
+      if(together||lure)c.rest=0;
+      let waiting=c.rest>time;
+      if(!busy(c)&&!together&&!lure&&(c.rest&&!waiting||!c.rest&&distance(c,c.target)<.027)){
+        if(c.rest)wander(c,other);
+        else{
+          c.rest=time+random(3,6.8);c.down=time;c.sitting=random()<.58;waiting=true;
+        }
+      }
+      const goal=lure||(together?other:c.target),dist=distance(c,goal);
+      const theta=turnAngle(steer(c,goal)-c.face);
+      const rest=waiting?pulse(time-c.down,.1,1.13,c.rest-c.down-1.4,c.rest-c.down-.18):0;
+      const age=meeting?.age||0,end=meeting?.duration||5,style=meeting?.style;
+      const nearToy=lure&&dist<(lure.kind?.076:.107)&&!alert&&!lifted;
+      const eating=nearToy&&lure.kind==='fish';
+      const play=max(nearToy&&!lure.kind?sin(time*5)**4:0,pulse(time-c.swatAt,0,.065,.18,.44));
+      const soften=(field,v,rate=6)=>c[field]=lerp(c[field],v,1-Math.exp(-dt*rate));
+      const nest=style===2?pulse(age,1.92,2.88,end-1.18,end):0;
+      const cuddle=style===1?0:pulse(age,1.03,1.7,style===2?1.8:2.49,style===2?2.39:3.22);
+      const tap=meeting?.who===j?pulse(age,1.35,1.95,2.36,2.98):style===1?pulse(age,2.04,2.66,3.2,3.71):0;
+      const bat=c.watch?.bat?pulse(c.watch.age,.42,.77,1.03,1.26):0;
+      soften('sit',alert||lifted?0:max(nest,c.sitting?rest:0,petting?.72:0),alert?12:6);
+      soften('bite',eating?.85+.15*sin(time*11):0,14);
+      soften('sniff',!busy(c)&&!c.sitting?rest:0);
+      soften('nose',pulse(age,0,.86,end-1,end)*(1-nest),8);
+      soften('rub',cuddle,7);
+      soften('paw',lifted||c.jump?0:max(tap,play,bat),9);
+      soften('pet',petting?1:0,7);
+      soften('anger',angry?1:0);
+      soften('notice',alert?1:0);
+      soften('ready',c.watch?smooth((c.watch.age-.16)/c.watch.duration):0,7);
+      soften('ear',lifted?1:0,8);
+      soften('stalk',nearToy&&!eating?.45+.45*play:0);
+      if(time>c.blinkAt+.34)c.blinkAt=time+random(2.35,6.4);
+      const stop=alert||lifted||petting||waiting||c.sit>.13||c.yielding||nearToy;
+      if(!alert&&!lifted){
+        const targetTurn=stop&&!nearToy?0:limit(theta*3.35,angry?3:2.14);
+        soften('turn',targetTurn);
+        c.face=turnAngle(c.face+c.turn*dt);
+      }
+      let gaze=stop?.24*sin(time*1.43+j):limit(theta,.51);
+      const nearby=hover&&!meeting&&!lifted&&!lure&&!alert&&!angry&&distance(hover,c)<.216;
+      soften('glance',nearby?smooth((.208-distance(hover,c))/.096):0,alert?13:4);
+      if(nearby){
+        gaze=limit(turnAngle(Math.atan2(hover.y-c.y,hover.x-c.x)-c.face),.59);
+      }
+      soften('gaze',alert?(c.watch?c.attention:0):gaze,alert?12:5);
+      soften('lean',limit(c.turn*.38,1),4);
+      const remain=dist-(meeting?.137:together?.132:lure?.063:0);
+      const pace=angry?.183:lure?.205:reunion?.174:c.pace;
+      let want=stop?0:min(pace,max(0,remain*1.9))*smooth((cos(theta)-.18)/.82);
+      const az=azimuth(c),behind=turnAngle(hand-az)*radius(c);
+      if(omega>1e-7&&behind>0&&sin(c.face-az)>0)want*=smooth((behind-.074)/.104);
+      if(omega<=1e-7&&lure&&behind*sin(c.face-az)>0)want*=smooth((Math.abs(behind)-.061)/.062);
+      if(!meeting&&distance(a,b)<.183&&cos(c.face-Math.atan2(other.y-c.y,other.x-c.x))>.5)want*=smooth((distance(a,b)-.13)/.053);
+      soften('speed',want,meeting||alert?12:6);
+      if(!alert&&!lifted){
+        c.x+=dt*c.speed*cos(c.face);c.y+=dt*c.speed*sin(c.face);
+      }
+      const travel=lifted||c.jump?0:(alert?c.orient:c.speed)+.023*Math.abs(c.turn);
+      c.step=fract(c.step+travel*dt/.086);
+      soften('walk',clamp(travel/.049),10);
+    }
+    const space=distance(a,b),dz=a.arc+a.lift-b.arc-b.lift;
+    const push=min(.22*dt,Math.sqrt(max(0,.134**2-dz**2))-space)/max(space,.001);
+    if(push>0&&!a.held&&!b.held){
+      const dx=(b.x-a.x)*push,dy=(b.y-a.y)*push;
+      const weight=a.jump&&!b.jump?0:b.jump&&!a.jump?1:.5;
+      a.x-=dx*weight;a.y-=dy*weight;b.x+=dx*(1-weight);b.y+=dy*(1-weight);
+    }
+    for(const c of pair)if(!c.held&&!c.drop&&(radius(c)<.257||radius(c)>.929))
+      Object.assign(c,onDial(c,.257,.929));
+  }
+  function advanceCats(dt,state){
+    const hand=state.hand*tau;
+    ahead=state.ahead;
+    if(lastHand===undefined)lastHand=hand;
+    const delta=turnAngle(hand-lastHand),n=Math.ceil(dt*90);
+    for(let i=1;i<=n;i++)tick(dt/n,lastHand+delta*i/n,max(0,delta/dt));
+    lastHand=hand;
+    return pair.map(c=>{
+      const ground=snowLevel(state,c.x,c.y);
+      c.ground=lerp(c.ground??ground,ground,1-Math.exp(-dt/.16));
+      return {...c,jump:!!c.jump,watch:!!c.watch,held:!!c.held,drop:!!c.drop,support:c.jump?.support,
+        catchBlend:c.caught?1-smooth((time-c.caught.at)/catchTime):0,
+        meeting:!!meeting,z:c.ground+c.arc+c.lift,signalAge:time-c.signalAt,
+        lure:toy?.id===c.id&&!toy.kind?toy:null,
+        prop:toy?.kind&&toy.id===c.id?{...toy,z:snowLevel(state,toy.x,toy.y)}:null,
+        blink:max(pulse(time-c.blinkAt,0,.095,.15,.32),c.rub,.55*c.compress,.98*c.pet)};
+    });
+  }
+  advanceCats.input=input;
+  // 播放器只在分段存档时复制数值状态，避免保存每一帧的网格。
+  advanceCats.snapshot=()=>({seed,time,lastHand,meeting,cool,seek,hover,toy,focus,reunion,pair});
+  advanceCats.restore=(s,state)=>{
+    ({seed,time,lastHand,meeting,cool,seek,hover,toy,focus,reunion}=s);
+    pair[0]=s.pair[0];pair[1]=s.pair[1];
+    return advanceCats(0,state);
+  };
+  return advanceCats;
+}
+
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const scale=(v,k)=>[v[0]*k,v[1]*k,v[2]*k];
+const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+const norm=v=>scale(v,1/(hypot(...v)||1));
+const up=[0,0,1];
+const mix3=(a,b,k)=>add(scale(a,1-k),scale(b,k));
+const instances=new Float32Array(304*16);
+// 毛根固定在各部位的局部坐标上。低差异序列的任意前缀都能覆盖整个曲面。
+function furRoots(){
+  const roots=new Float32Array(4608*9);
+  for(let k=0;k<roots.length;k+=9){
+    const i=k/9+1,u=tau*fract(i*.75487766625),z=2*fract(i*.56984029099)-1;
+    const r=Math.sqrt(1-z*z);
+    for(let j=k;j<k+9;j+=3){
+      roots[j]=r*cos(u);roots[j+1]=r*sin(u);roots[j+2]=z;
+    }
+  }
+  return roots;
+}
+const coats=[new Float32Array(instances.length),new Float32Array(instances.length)];
+function furGroups(data){
+  const end=[0,0];
+  for(let i=0;i<data.length;i+=16){
+    const kind=data[i+15];
+    if(kind===3||kind>=8)continue;
+    const g=kind===4||kind===6||kind===7?0:1;
+    for(let j=i;j<i+16;j++)coats[g][end[g]++]=data[j];
+  }
+  return coats.map((v,i)=>v.subarray(0,end[i]));
+}
+function shapes(t,phase,cats){
+  let offset=0;
+  function form(c,a,b,d,color,kind=0){
+    for(const v of [c,a,b,d,color]){instances.set(v,offset);offset+=3}
+    instances[offset++]=kind;
+  }
+  function link(a,b,r,col,kind=0,width=r){
+    const delta=scale(add(b,scale(a,-1)),.5);
+    const side=norm(cross(delta,Math.abs(delta[2])>hypot(delta[0],delta[1])?[1,0,0]:up));
+    form(mix3(a,b,.5),scale(side,width),scale(norm(cross(side,delta)),r),add(delta,scale(norm(delta),r*.86)),col,kind);
+  }
+  cats.forEach((cat,j)=>{
+    const {x,y,z,face,step,walk,sit,nose,rub,paw,blink,lean,gaze,caught,catchBlend}=cat;
+    const blend=caught?catchBlend:1,v=caught?.phase??cat.leapPhase;
+    const support=caught?.support??cat.support;
+    const air=cat.air+(caught?.air||0)*catchBlend,arc=cat.arc+(caught?.arc||0)*catchBlend;
+    const compress=cat.compress+(caught?.compress||0)*catchBlend;
+    const stretch=cat.stretch+(caught?.stretch||0)*catchBlend;
+    const leapPulse=(a,b,c,d,at=v)=>blend*pulse(at,a,b,c,d);
+    const sniff=max(cat.sniff,cat.bite);
+    const f=[cos(face),sin(face),0],s=cross(up,f),sign=1-2*j;
+    const pt=(u,v,h)=>[x+u*f[0]+v*s[0],y+u*f[1]+v*s[1],z+h];
+    const ball=(o,a,b,d,col,k=0)=>form(o,scale(f,a),scale(s,b),scale(up,d),col,k);
+    const fur=j?[.008,.011,.022]:[1.035,.961,.815];
+    const {anger,pet,swing,stalk,notice,ready}=cat;
+    const held=cat.ear*(1-.7*catchBlend);
+    const wiggle=sin(t*(9+5*j)+j);
+    const breath=sin(t*1.78+j*.86)+.22*sin(t*.48+j);
+    const gait=tau*step,move=walk*(1-air),rock=.0024*move*sin(gait);
+    const sink=smooth(sit*1.23),fold=smooth((sit-.17)*1.21);
+    // v=0 后脚蹬离，v=1 前掌接住身体。蓄力与缓冲也在同一条时间轴上。
+    const load=leapPulse(-.41,-.19,-.15,.016);
+    const spring=leapPulse(-.13,.06,.22,.43);
+    const catchFront=leapPulse(.75,.967,1.012,1.19);
+    const long=leapPulse(-.027,.37,.574,.97),arch=.003*move*sin(gait*2);
+    const rebound=leapPulse(1.18,1.35,1.36,1.49);
+    const shift=-.006*load+.004*spring-.004*catchFront+.002*rebound;
+    const stance=.003*(1-sink)*(1-held)*(1-sniff)*(1-long);
+    const back=.042+stance-.019*sink-.006*sniff-.014*compress+arch-.010*stretch-.021*held+.006*anger-.003*ready
+      +.004*spring+.004*catchFront+.002*rebound-.002*load;
+    const chest=.044+stance+.014*fold-.014*sniff-.016*compress+.0022*move*sin(gait*2-1.8)+.016*stretch+.0013*breath+.003*paw+.017*held-.013*stalk-.005*ready
+      +.004*spring+.004*rebound;
+    const pelvis=pt(-.021-.002*sink-.008*long+.011*held+shift,rock-.014*swing*held,back);
+    const shoulder=pt(.019-.015*fold+.003*sniff+.010*long-.012*held+shift,-rock,chest);
+    const chord=add(shoulder,scale(pelvis,-1)),spine=norm(chord);
+    const mid=mix3(pelvis,shoulder,.49);
+    // 圆肚子随呼吸轻轻起伏，蹲坐时向两侧铺开，腾空时稍微收腹。
+    const belly=.0252+.0012*fold-.0041*long+.0007*breath;
+    const girth=belly+.0018+.0019*sink+.0024*compress;
+    const depth=belly-.0032*compress-.0016*stalk;
+    form(mid,scale(norm(cross(s,spine)),depth),scale(s,girth),scale(spine,hypot(...chord)*.5+.0195),fur,4);
+    // 四拍步态。支撑段爪子与躯干反向等速，摆动段抬爪再收回。
+    for(const k of [-1,1]){
+      for(const l of [-1,1]){
+        const front=l>0,q=fract(step+(k<0?.5:0)+(front?.23:0));
+        const swingPhase=clamp((q-.61)/.39),lift=sin(PI*swingPhase)**2;
+        const pace=cat.watch?cat.orient:cat.speed;
+        const travel=pace+.023*Math.abs(cat.turn);
+        const stride=.086*(.305-q+swingPhase-sin(tau*swingPhase)/tau)*move;
+        const spin=cat.turn/max(.045,travel);
+        const advance=stride*(pace/max(.045,travel)-k*.012*spin);
+        const reach=front?.023-.005*fold+.014*sniff:-.023+.016*sink;
+        const touch=front&&k===sign?paw:0;
+        // 每次按迈步顺序决定领爪，前掌先抬再探出，后掌蹬伸后收向腹下。
+        const lead=k*cat.leadPaw;
+        const qJump=v+.016*lead;
+        const reachPhase=front?leapPulse(.016,.40,.625,1.006,qJump):leapPulse(.038,.268,.477,.875,qJump);
+        const foldPaw=front?leapPulse(-.108,.104,.19,.445,qJump):leapPulse(.483,.779,.852,1.164,qJump);
+        // 探爪时由肩膀带动这一只前掌，避免把转身迈步的行程叠加到拍杆上。
+        const dx=reach+advance*(1-touch)+(front
+          ?(.048+.005*lead)*reachPhase+.006*spring
+          :(-.051+.006*lead)*reachPhase+.013*foldPaw);
+        // 后趾最后离地并短暂停留在原支点，前掌接地后后腿延迟落下。
+        const contact=front?smooth((qJump-.912)/.077):1-smooth((qJump-.016)/.107);
+        const fly=front?.036*foldPaw+.012*reachPhase
+          :.013*reachPhase+.029*foldPaw+.008*leapPulse(.64,.87,.967,1.17,qJump);
+        const dz=.0062+.012*move*lift*(1-touch)+.025*touch+fly*(1-contact)-arc*contact;
+        const foot=pt(lerp(dx+.030*touch,l*.021+.005*k*wiggle,held),
+          k*(.0118+.003*sink)-.009*touch*sign+spin*stride*reach*(1-touch)-held*swing*(front?.012:.029),
+          lerp(dz,(front?.01:-.029)+k*.005*wiggle,held));
+        if(support){
+          const plant=front?leapPulse(.846,.968,1.035,1.20,qJump):leapPulse(-.37,-.18,.049,.162,qJump);
+          const heading=face+support.yaw,fx=cos(heading),fy=sin(heading);
+          foot[0]=lerp(foot[0],x+support.dx+l*.023*fx-k*.0118*fy,plant);
+          foot[1]=lerp(foot[1],y+support.dy+l*.023*fy+k*.0118*fx,plant);
+        }
+        const joint=add(front?shoulder:pelvis,scale(s,k*(front?.012:.014)));
+        const bend=(front?-.006:.011)+.004*lift*move
+          +(front?-.009:.008)*foldPaw+(front?-.005:.006)*compress;
+        const knee=add(mix3(joint,foot,front?.46:.42),scale(f,bend*(1-.84*reachPhase)));
+        const ankle=add(mix3(knee,foot,.68),scale(f,front?-.0015-.006*foldPaw:-.009+.007*reachPhase));
+        if(!front)ball(mix3(joint,knee,.46),.0155+.005*sink,.012+.0015*sink,.0165,fur);
+        link(joint,knee,front?.0095:.011,fur);
+        link(knee,ankle,front?.0069:.0074,fur);
+        link(ankle,foot,.0061,fur);
+        // 抬爪或被抱起时，前掌慢慢翻向镜头，露出肉垫。
+        const curl=front?1.13*held+.83*touch-.72*foldPaw-.38*reachPhase:.48*held+.56*reachPhase-.42*foldPaw;
+        const toe=add(scale(f,cos(curl)),scale(up,sin(curl)));
+        const sole=cross(toe,s);
+        form(foot,scale(toe,.0096),scale(s,.0082),scale(sole,.0064),fur,5);
+      }
+    }
+    // 颈部承接身体的动作。碰鼻后错开脸颊，慢慢蹭过去。
+    // 刚出场和安静坐着时会歪头看人。来针、碰鼻或闻食物时让出视线。
+    const viewer=turnAngle(Math.atan2(2.76-y,-x)-face);
+    const welcome=1-smooth((t-.57-.19*j)/.94);
+    const curious=max(welcome,fold*(.6+.4*sin(t*1.46+j)),held,cat.glance)
+      *(1-notice)*(1-nose)*(1-sniff)*(1-.29*pet)*(1-anger)*(1-stalk);
+    const look=curious*smooth((2.42-Math.abs(viewer))/.85);
+    const idle=gaze*(1-nose)+.13*sin(.97*t+j)*(1-nose)*(1-notice);
+    const headYaw=face+lerp(idle,limit(viewer,1.25),look)+.26*rub+.21*pet*sin(t*5)+.14*anger*wiggle;
+    const lift=lerp(.17+.17*fold-.55*sniff-.14*nose+.07*sin(t*1.49+j)+.18*stretch-.15*long+.22*held+.37*pet-.13*anger-.1*stalk
+      -.12*load-.095*catchFront+.061*rebound,.60+.05*breath,look);
+    const tilt=sign*(.056*sin(t*1.23+j)+.25*rub+.3*pet*sin(t*4)+look*(.17+.08*sin(t*3+j)))-.1*lean-.25*swing*held;
+    const hx=[cos(headYaw)*cos(lift),sin(headYaw)*cos(lift),sin(lift)];
+    const baseY=norm(cross(up,hx)),baseZ=cross(hx,baseY);
+    const hy=add(scale(baseY,cos(tilt)),scale(baseZ,sin(tilt))),hz=cross(hx,hy);
+    const head=add(shoulder,add(scale(f,.016-.010*fold+.007*nose+.004*sniff+.006*rub-.004*long-.004*look),
+       add(scale(s,.016*rub+.006*gaze+.006*look*sin(viewer)),scale(up,.021+.008*fold-.016*sniff-.010*long+.001*breath-.004*compress+.003*sign*rub+.003*look))));
+    link(shoulder,head,.0188,fur,2);
+    const hpt=(a,b,d)=>add(head,add(scale(hx,a),add(scale(hy,b),scale(hz,d))));
+    cat.head=head;cat.body=mid;cat.hip=pelvis;
+    form(head,scale(hx,.0242),scale(hy,.0291),scale(hz,.0245),[j,max(blink,.55*compress),anger],6);
+    for(const k of [-1,1]){
+      const twitch=.0034*Math.pow(.5+.5*sin(1.51*t+k+j),26);
+      form(hpt(-.003,k*.0175,.0175),scale(hx,.0095),scale(hy,.0125),
+        add(scale(hz,.018-.010*anger-.004*pet+.002*notice),add(scale(hy,k*(.005+twitch+.013*anger)),scale(hx,-.004*compress-.014*anger-.005*pet+.004*notice*k*gaze))),fur,1);
+    }
+    // 连续的尾椎曲线，走动时高举，坐下时回卷，跳跃时向后平衡。
+    const sway=sin(t*1.51+j)+.38*sin(t*2.19)+lean+anger*1.7*sin(10.3*t)+pet*sin(3*t);
+    const curl=fold+.38*sniff;
+    const glide=leapPulse(-.122,.265,.77,1.37);
+    const tailLift=leapPulse(.43,.88,1.02,1.33),tailDrop=leapPulse(-.12,.19,.26,.52);
+    const trail=.026*tailLift-.019*tailDrop;
+    const a=add(pelvis,scale(f,-.010));
+    const tuck=.69*Math.tanh(compress+.33*air+.5*max(0,-stretch))*(1-air*air);
+    const b=pt(-.064+.021*tuck,sign*.024*curl+.009*sway,.022+.029*move+.014*air+.04*tuck);
+    const c=pt(-.088+.03*curl+.044*tuck,sign*.070*curl+.021*sway,.069+.035*move-.061*curl-.021*air+.049*tuck);
+    const d=pt(-.058+.075*curl-.034*air+.015*tuck,sign*.037*curl+.022*sway*(1-curl)+sign*.014*tuck,.064+.010*sin(1.7*t+.4*j)+.026*move-.046*curl-.024*air-.014*stretch+.038*tuck);
+    form(a,mix3(mix3(b,pt(-.053,.003*sway,back+.004),glide),pt(-.052,-.02*swing,-.006),held),
+      mix3(mix3(c,pt(-.075,.012*sway,.049+.84*trail),glide),pt(-.04,.018*sway-.027*swing,-.079),held),
+      mix3(mix3(d,pt(-.102+.031*tailLift,.016*sway+.016*sign*tailLift,.066+1.41*trail),glide),pt(-.017,.03*sway-.04*swing,-.064),held),fur,7);
+  });
+  const toy=cats[0].prop||cats[1].prop;
+  if(toy){
+    const yarn=toy.kind==='yarn',a=toy.angle,r=toy.roll;
+    const fall=.107*(1-clamp(toy.age/.33)**2)+.019*pulse(toy.age,.33,.43,.44,.56);
+    const origin=[toy.x,toy.y,toy.z+fall+(yarn?.028:.019)];
+    if(yarn){
+      const x=[cos(a)*cos(r),sin(a)*cos(r),-sin(r)],y=[-sin(a),cos(a),0];
+      form(origin,scale(x,.023),scale(y,.023),scale(cross(x,y),.023),[1,.345,.26],10);
+    }else{
+      const size=.8-.65*smooth(toy.meal/1.62);
+      const fish=(dx,dy,dz,w,h,d,col,tilt=0)=>{
+        const point=add(origin,scale([dx,dy,dz],size));
+        form(point,scale([cos(tilt),0,sin(tilt)],w*size),[0,h*size,0],
+          scale([-sin(tilt),0,cos(tilt)],d*size),col,11);
+      };
+      const coral=[1,.43,.22];
+      fish(.006,0,0,.035,.013,.017,[1,.71,.39]);
+      fish(-.031,0,.006,.016,.006,.007,coral,-.65);
+      fish(-.031,0,-.006,.016,.006,.007,coral,.65);
+      fish(.024,.010,.005,.0038,.0035,.0038,[.14,.068,.075]);
+      fish(-.004,.011,0,.012,.005,.005,coral,.32);
+    }
+  }
+  // 金色麦穗指针。弧形杆身、轴帽、束环、两列谷粒和渐细的芒。
+  const dir=[cos(phase*tau),sin(phase*tau),0],across=cross(up,dir);
+  const gold=[.99,.793,.414],pale=[1.04,.89,.57],amber=[.75,.491,.202];
+  const point=(r,v=0,h=0)=>add(add(scale(dir,r),scale(across,v)),scale(up,h+.070+.034*4*r*(1-r)));
+  const hub=(r,h,z,col)=>form([0,0,z],scale(dir,r),scale(across,r),scale(up,h),col,3);
+  hub(.052,.012,.058,amber);hub(.046,.012,.065,gold);
+  hub(.036,.012,.069,[.16,.115,.069]);hub(.019,.014,.075,pale);
+  form(point(0),point(.34,0,.0157),point(.68,0,.0157),point(1.02),gold,8);
+  for(const r of [.088,.112,.785,.8]){
+    form(point(r),scale(across,.010),scale(up,.009),scale(dir,.006),r===.8?pale:gold,3);
+  }
+  for(const k of [-1,1])for(let i=0;i<10;i++){
+    const r=.795+.019*i+(k>0?.007:0),w=.009+.014*sin((i+1)*PI/11);
+    link(point(r,0,.001),point(r+.04,k*w,.004),.0055,i%3?pale:gold,9,.007);
+    link(point(r+.032,k*w*.85,.004),point(r+.078,k*w*1.29,.001),.00115,pale,9);
+  }
+  link(point(.977),point(1.057),.0055,pale,9,.008);
+  return instances.subarray(0,offset);
+}
+
+// 慢放按画面高度放大，窄屏改为按宽度取景，给耳尖、尾巴和落地点留出余量。
+function cameraFit(width,height,camera=null){
+  const r=width/height,ratio=16/9;
+  const zoom=camera?min(camera.maxZoom,camera.zoom*max(1,ratio/r)):min(1.15,max(1,(ratio/r)**.4));
+  return [min(1,ratio/r)*zoom,min(1,r/ratio)*zoom];
+}
+function makeRenderer(canvas,camera=null){
+  const shift=camera?.shift||[0,0];
+  const gl=canvas.getContext('webgl2',{alpha:false,depth:false,antialias:false,powerPreference:'high-performance'});
+  if(!gl)throw Error('此浏览器无法启动 WebGL 2，请在启用硬件加速的 Chrome 或 Edge 中打开。');
+  const header='#version 300 es\nprecision highp float;\nprecision highp int;\n'+shaders.common+'\n';
+  const quad='out vec2 uv;void main(){uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(uv*2.-1.,.94,1.);}';
+  const paint='in vec3 color;out vec4 frag;void main(){frag=vec4(color,1.);}';
+  function program(name,v,f){
+    const p=gl.createProgram();
+    for(const [type,src] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){
+      const s=gl.createShader(type);
+      gl.shaderSource(s,header+src);gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(name+' '+gl.getShaderInfoLog(s));
+      gl.attachShader(p,s);gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(name+' '+gl.getProgramInfoLog(p));
+    const loc={p};
+    for(const k of ['t','phase','cat[0]','fit','frameShift','bladeWidth','zeroAngle','pinned','autoWeight','spin','atmosphere','plaything','fluff','groom'])loc[k]=gl.getUniformLocation(p,k);
+    return loc;
+  }
+  const sky=program('star',quad,shaders.stars),plate=program('plate',quad,shaders.plate),
+    field=program('grass',shaders.field,paint),motes=program('particles',shaders.motes,paint),
+    form=program('cats',shaders.form,shaders.coat),post=program('light',quad,shaders.post);
+  function sphere(){
+    const out=[],x=22,y=16;
+    function vertex(i,j){
+      const u=i*tau/x,v=(j/y-.5)*PI;
+      out.push(cos(u)*cos(v),sin(u)*cos(v),sin(v));
+    }
+    for(let i=0;i<x;i++)for(let j=0;j<y;j++){
+      vertex(i,j);vertex(i,j+1);vertex(i+1,j+1);
+      vertex(i+1,j+1);vertex(i+1,j);vertex(i,j);
+    }
+    return new Float32Array(out);
+  }
+  const vao=gl.createVertexArray(),mesh=sphere(),model=gl.createBuffer();
+  gl.bindVertexArray(vao);
+  function attribute(name,size,stride,offset,rate){
+    const i=gl.getAttribLocation(form.p,name);
+    gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride,offset);gl.vertexAttribDivisor(i,rate);
+  }
+  const roots=furRoots();
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,mesh.byteLength+roots.byteLength,gl.STATIC_DRAW);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,mesh);gl.bufferSubData(gl.ARRAY_BUFFER,mesh.byteLength,roots);
+  attribute('sphere',3,0,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,model);gl.bufferData(gl.ARRAY_BUFFER,instances.byteLength,gl.DYNAMIC_DRAW);
+  ['origin','axisX','axisY','axisZ','albedo','style'].forEach((name,i)=>attribute(name,i===5?1:3,64,12*i,1));
+  gl.bindVertexArray(null);
+
+  // 一棵草只用五个顶点。用固定索引的图元重启拼接三角带。
+  const grass=gl.createVertexArray(),limit=540000,idx=new Uint32Array(limit*6);
+  for(let i=0,k=0;i<limit;i++){
+    for(let j=0;j<5;j++)idx[k++]=5*i+j;
+    idx[k++]=0xffffffff;
+  }
+  gl.bindVertexArray(grass);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindVertexArray(null);
+  const stars=gl.createTexture(),scene=gl.createTexture(),fb=gl.createFramebuffer(),depth=gl.createRenderbuffer();
+  function texture(tex,w,h,mip){
+    gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    for(const edge of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,edge,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+  }
+  let fit=[1,1],w,h;
+  const levels=[[65000,1280],[125000,1500],[240000,1820],[380000,2320],[540000,3000]];
+  let quality=matchMedia('(pointer:coarse)').matches?1:3;
+  function resize(){
+    const width=canvas.clientWidth||innerWidth,height=canvas.clientHeight||innerHeight;
+    fit=cameraFit(width,height,camera);
+    const target=levels[quality][1],px=min(devicePixelRatio*1.5,target/max(width,height));
+    w=max(2,Math.round(width*px));h=max(2,Math.round(height*px));
+    const native=min(devicePixelRatio,px);
+    canvas.width=max(2,Math.round(width*native));canvas.height=max(2,Math.round(height*native));
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+    texture(stars,w,h,false);
+    gl.viewport(0,0,w,h);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky.p);
+    gl.uniform2fv(sky.fit,fit);gl.uniform2fv(sky.frameShift,shift);gl.drawArrays(gl.TRIANGLES,0,3);
+    texture(scene,w,h,true);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('浏览器无法建立渲染画布。');
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  }
+  resize();
+  function draw(t,state,cats){
+    const {phase,hand,pinned,amount,zero,atmosphere}=state;
+    const positions=cats.flatMap(c=>[c.x,c.y,c.z,c.face]);
+    const prop=cats[0].prop||cats[1].prop;
+    const count=levels[quality][0];
+    function activate(program){
+      gl.useProgram(program.p);
+      gl.uniform2fv(program.frameShift,shift);
+      gl.uniform2fv(program.fit,fit);gl.uniform1f(program.t,t*.34);gl.uniform1f(program.phase,phase);
+      gl.uniform1f(program.spin,hand);gl.uniform1f(program.zeroAngle,zero);
+      gl.uniform1f(program.autoWeight,amount);gl.uniform4fv(program.pinned,pinned);
+      gl.uniform4fv(program.atmosphere,atmosphere);
+      gl.uniform4fv(program['cat[0]'],positions);
+      gl.uniform3f(program.plaything,prop?.x||0,prop?.y||0,prop?1:0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,w,h);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
+    gl.bindTexture(gl.TEXTURE_2D,stars);
+    activate(plate);gl.drawArrays(gl.TRIANGLES,0,3);
+    const data=shapes(t,hand,cats);
+    gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,model);gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+    activate(form);gl.uniform1f(form.fluff,0);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,mesh.length/3,data.length/16);
+    // 毛尖半透明，保留场景透明度通道中的白猫柔光蒙版。
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
+    const strands=[1728,2304,3072,3840,4608][quality];
+    gl.uniform1f(form.fluff,Math.sqrt(4608/strands));
+    gl.uniform4fv(form.groom,cats.flatMap(c=>[c.anger-.62*c.pet,c.air]));
+    furGroups(data).forEach((group,i)=>{
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,group);
+      gl.drawArraysInstanced(gl.TRIANGLES,mesh.length/3,3*(i?strands/8:strands),group.length/16);
+    });
+    gl.disable(gl.BLEND);
+    if(pinned[3]<1){
+      gl.bindVertexArray(grass);activate(field);
+      gl.uniform1f(field.bladeWidth,(650000/count)**.41);
+      gl.drawElements(gl.TRIANGLE_STRIP,6*count,gl.UNSIGNED_INT,0);
+    }
+    gl.bindVertexArray(null);activate(motes);gl.drawArrays(gl.TRIANGLES,0,6*23065);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);
+    gl.viewport(0,0,canvas.width,canvas.height);gl.bindTexture(gl.TEXTURE_2D,scene);
+    gl.generateMipmap(gl.TEXTURE_2D);activate(post);gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  return {draw,resize,get fit(){return fit},adapt(ms){
+    const next=ms>45?max(0,quality-1):quality;
+    if(next!==quality){quality=next;resize()}
+  }};
+}
+
+// 用 Web Audio 现场合成电钢琴及低音。只有按下音符键才启动音频设备。
+function accompaniment(){
+  const chords=[[38,54,57,61,64],[37,52,56,59,64],[35,50,54,57,61],[33,52,56,59,61],
+                [40,55,59,62,66],[38,54,57,61,64],[35,54,57,61,62],[33,52,56,59,61]];
+  const melody=[[69,73,76,73],[71,68,70,73],[69,66,64,66],[64,0,61,64],
+                [71,69,73,76],[78,76,73,0],[69,66,68,71],[69,0,0,0]];
+  let ac,bus,wave,id,next,n;
+  function note(key,at,amp,duration){
+    if(!key)return;
+    const osc=ac.createOscillator(),env=ac.createGain();
+    osc.setPeriodicWave(wave);osc.frequency.value=440*2**((key-69)/12);
+    env.gain.setValueAtTime(0,at);env.gain.linearRampToValueAtTime(amp,at+.085);
+    env.gain.exponentialRampToValueAtTime(.00008,at+duration);
+    osc.connect(env).connect(bus);osc.start(at);osc.stop(at+duration+.01);
+  }
+  function queue(){
+    const beat=1.12;
+    while(next<ac.currentTime+.15){
+      const i=Math.floor(n/4)%8,k=n%4;
+      if(!k)chords[i].forEach((pitch,j)=>note(pitch,next+j*.024,j?.057:.094,j?7.2:6.1));
+      note(melody[i][k],next+[.24,.45,0,.49][k]*beat,.062,4.35);
+      n++;next+=beat;
+    }
+  }
+  return function(enabled,at){
+    if(!enabled&&!ac)return;
+    if(!ac){
+      ac=new AudioContext();bus=ac.createGain();bus.gain.value=0;bus.connect(ac.destination);
+      wave=ac.createPeriodicWave(new Float32Array(6),new Float32Array([0,1,.20,.08,.073,.013]));
+      const echo=ac.createDelay(),volume=ac.createGain();echo.delayTime.value=.52;volume.gain.value=.18;
+      bus.connect(echo).connect(volume).connect(ac.destination);
+    }
+    clearInterval(id);
+    bus.gain.cancelScheduledValues(ac.currentTime);
+    bus.gain.setTargetAtTime(enabled?.53:0,ac.currentTime,.20);
+    if(enabled){ac.resume();n=4*Math.floor(at/4.48)%32;next=ac.currentTime+.03;queue();id=setInterval(queue,70)}
+  };
+}
+
+// 与 common.glsl 的 screen / plane 使用同一台透视相机，触点取实际的头、胸和髋部。
+function catControls(canvas,simulation,isPaused){
+  const input=simulation.input;
+  let cats=[],fit=[1,1],box,capture=null,mouse=null,timer,stroke=0,lastPat=-9,time=0;
+  const first=document.querySelector('.reaction'),spark=document.querySelector('#spark');
+  const signals=[first,first.cloneNode(true)];first.after(signals[1]);
+  function screenPoint([x,y,z]){
+    const zoom=280/(1-(y*.84485+z*.535)/3.26);
+    return {x:(.5+(x*zoom-10)*fit[0]/800)*box.width,
+      y:(.5+((y*.535-z*.84485)*zoom-15)*fit[1]/450)*box.height,zoom:zoom*fit[0]*box.width/800};
+  }
+  function planePoint(p,z=.018){
+    const u=((p.x/box.width-.5)*800/fit[0]+10)/280;
+    const v=((p.y/box.height-.5)*450/fit[1]+15)/280;
+    const y=(v*(1-z*.535/3.26)+.84485*z)/(.535+v*.84485/3.26);
+    return {x:u*(1-(y*.84485+z*.535)/3.26),y};
+  }
+  function pick(p,touch=false){
+    let hit=null,score=1;
+    for(const c of cats){
+      for(const key of ['head','body','hip']){
+        const q=screenPoint(c[key]),r=max(touch?21:11,(key==='head'?.039:.038)*q.zoom+4);
+        const s=distance(p,q)/r;
+        if(s<score){score=s;hit={id:c.id,head:key==='head',q}}
+      }
+    }
+    return hit;
+  }
+  function local(e){return {x:e.clientX-box.left,y:e.clientY-box.top}}
+  function grab(){
+    if(!capture||capture.hit==null||capture.drag||isPaused())return;
+    capture.drag=input('grab',capture.hit.id);
+    capture.tried=true;
+    if(capture.drag)canvas.style.cursor='grabbing';
+  }
+  function finish(e,cancel=false){
+    if(!capture||e&&e.pointerId!==capture.pid)return;
+    clearTimeout(timer);
+    const press=capture;capture=null;
+    if(press.drag)input('release',press.hit.id);
+    else if(!cancel&&!press.tried&&!isPaused()&&press.hit){
+      input('pet',press.hit.id);lastPat=time;
+    }
+    if(canvas.hasPointerCapture(press.pid))canvas.releasePointerCapture(press.pid);
+    canvas.style.cursor='';
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    if(!cats.length||capture||isPaused()||e.button!==0)return;
+    const p=local(e),hit=pick(p,e.pointerType!=='mouse'),ground=planePoint(p);
+    if(!hit&&radius(ground)>1)return;
+    canvas.setPointerCapture(e.pointerId);
+    capture={pid:e.pointerId,hit,drag:false,start:p};
+    if(hit){
+      const c=cats[hit.id],origin=screenPoint([c.x,c.y,c.z+.05]);
+      capture.offset={x:origin.x-p.x,y:origin.y-p.y};
+      timer=setTimeout(grab,335);
+    }else input('call',null,ground);
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(!cats.length||isPaused())return;
+    const p=local(e),ground=planePoint(p),prev=mouse;mouse=p;
+    input('hover',null,ground);
+    if(capture){
+      if(capture.pid!==e.pointerId)return;
+      const {hit,start,offset}=capture;
+      if(!hit){if(radius(ground)<1.08)input('call',null,ground);return}
+      if(!capture.tried&&distance(p,start)>8)grab();
+      if(capture.drag)input('move',hit.id,planePoint({x:p.x+offset.x,y:p.y+offset.y},.057));
+      return;
+    }
+    if(e.pointerType!=='mouse')return;
+    const hit=pick(p);
+    if(prev&&hit?.head&&time-lastPat>.42){
+      stroke+=min(7,distance(p,prev));
+      if(stroke>max(9,hit.q.zoom*.02)){input('pet',hit.id);lastPat=time;stroke=0}
+    }else stroke=0;
+  });
+  canvas.addEventListener('pointerleave',()=>{mouse=null;stroke=0;input('hover',null,null);if(!capture)canvas.style.cursor=''});
+  canvas.addEventListener('pointerup',e=>finish(e));
+  for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>finish(e,true));
+  window.addEventListener('blur',()=>finish(null,true));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)finish(null,true)});
+  function place(el,p,y=0){
+    el.style.transform='translate3d('+(p.x+box.left)+'px,'+(p.y+y+box.top)+'px,0) translate(-50%,-50%)';
+  }
+  function update(t,pair,view){
+    time=t;cats=pair;fit=view;box=canvas.getBoundingClientRect();
+    if(isPaused()&&capture)finish(null,true);
+    if(!capture&&mouse)canvas.style.cursor=pick(mouse)?'grab':'';
+    let marker=false;
+    for(const c of cats){
+      const icon=signals[c.id],age=c.signalAge;
+      if(age<1.52){
+        const q=screenPoint(c.head);
+        icon.hidden=false;icon.classList.toggle('angry',c.signal<0);
+        icon.style.opacity=String(pulse(age,0,.09,.88,1.51));
+        place(icon,q,-max(24,.055*q.zoom)-age*16+(c.signal<0?2*sin(age*27):0));
+      }else icon.hidden=true;
+      if(c.held){
+        marker=true;spark.classList.add('shadow');
+        place(spark,screenPoint([c.x,c.y,c.ground+.002]));
+      }else if(c.lure&&!marker){
+        marker=true;spark.classList.remove('shadow');
+        place(spark,screenPoint([c.lure.x,c.lure.y,.035]));
+      }
+    }
+    spark.hidden=!marker;
+  }
+  update.reset=()=>{
+    finish(null,true);mouse=null;stroke=0;lastPat=-9;canvas.style.cursor='';
+  };
+  return update;
+}
+
+const $=q=>document.querySelector(q);
+const canvas=$('canvas'),nav=$('nav'),run=$('#run'),sound=$('#sound'),full=$('#full');
+const seasons=Array.from(document.querySelectorAll('button[data-season]'));
+const music=accompaniment(),clock=seasonClock(),pace=$('#pace'),advanceCats=createCats();
+let scene,elapsed=0,paused=false,playingMusic=false,last=0,dirty=true;
+const updateTouches=catControls(canvas,advanceCats,()=>paused);
+const games=$('#games'),pawButton=$('#play'),hint=$('#hint'),yarnButton=$('[data-game=yarn]');
+function menu(open){
+  games.hidden=!open;pawButton.setAttribute('aria-expanded',String(open));
+}
+pawButton.onclick=()=>menu(games.hidden);
+canvas.addEventListener('pointerdown',()=>menu(false));
+for(const button of games.querySelectorAll('button')){
+  button.onclick=()=>{
+    if(paused)toggle();
+    const kind=button.dataset.game;
+    const removing=kind==='yarn'&&yarnButton.getAttribute('aria-pressed')==='true';
+    const ok=advanceCats.input(kind);
+    const message={yarn:removing?'毛线球收好啦':'点表盘拨动毛线球　·　再按 B 收起',
+      fish:'小鱼来啦　·　下次可以先摸摸想喂的猫',together:'等它们走近，看看会发生什么'};
+    hint.textContent=ok?message[kind]:'等小猫落地再试试';
+    hint.style.animation='none';void hint.offsetWidth;hint.style.animation='hint 3.6s both';menu(false);
+  };
+}
+let frameSum=0,samples=0,activeSeason=0,resizeTimer;
+function label(btn,name){btn.setAttribute('aria-label',name)}
+function controls(){
+  const held=clock.held;
+  const icon=paused?'M6 4l13 8-13 8z':held?'M3 10a9 9 0 1 1 2 8M3 4v6h6':'M8 5v14M16 5v14';
+  run.innerHTML='<svg viewBox="0 0 24 24"><path d="'+icon+'"/></svg>';
+  label(run,paused?'继续':held?'恢复四季轮转':'暂停');
+  label(sound,playingMusic?'关闭音乐':'开启音乐');
+  sound.setAttribute('aria-pressed',String(playingMusic));
+  seasons.forEach((el,i)=>el.setAttribute('aria-pressed',String(i+1===held)));
+  dirty=true;last=0;
+}
+function toggle(){
+  if(clock.held&&!paused)clock.transition(0);
+  else {paused=!paused;if(playingMusic)music(!paused,elapsed)}
+  controls();
+}
+function choose(k){
+  clock.transition(clock.held===k?0:k);
+  if(paused&&playingMusic)music(true,elapsed);
+  paused=false;controls();
+}
+function restart(){
+  if(paused&&playingMusic)music(true,elapsed);
+  paused=false;clock.spring();controls();
+}
+function updateSpeed(){
+  pace.textContent=clock.speed+'s';
+  label(pace,'每季 '+clock.speed+' 秒，点击切换速度');
+}
+pace.onclick=()=>{clock.slower();updateSpeed()};
+updateSpeed();
+run.onclick=toggle;
+$('#again').onclick=restart;
+seasons.forEach((b,i)=>b.onclick=()=>choose(i+1));
+sound.onclick=()=>{playingMusic=!playingMusic;music(playingMusic&&!paused,elapsed);controls()};
+if(!document.fullscreenEnabled)full.hidden=true;
+full.onclick=async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+};
+document.addEventListener('fullscreenchange',()=>label(full,document.fullscreenElement?'退出全屏':'全屏'));
+nav.addEventListener('click',e=>{if(e.detail>0)e.target.closest('button')?.blur()});
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+  if(e.code==='Space'){e.preventDefault();toggle()}
+  if(/^[1-4]$/.test(e.key))choose(Number(e.key));
+  if(e.key.toLowerCase()==='s')pace.click();
+  if(e.key.toLowerCase()==='r')restart();
+  if(e.key.toLowerCase()==='f'&&document.fullscreenEnabled)full.click();
+  if(e.key.toLowerCase()==='m')sound.click();
+  const kind={b:'yarn',t:'fish',c:'together'}[e.key.toLowerCase()];
+  if(kind)games.querySelector('[data-game='+kind+']').click();
+  if(e.key==='Escape'){menu(false);advanceCats.input('clear')}
+});
+document.addEventListener('visibilitychange',()=>{
+  last=0;
+  if(playingMusic)music(!document.hidden&&!paused,elapsed);
+});
+window.addEventListener('resize',()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{if(scene){scene.resize();dirty=true;last=0}},100);
+});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();scene=null});
+canvas.addEventListener('webglcontextrestored',()=>{scene=makeRenderer(canvas);dirty=true;last=0});
+function frame(now){
+  if(scene&&!document.hidden&&(!paused||dirty)){
+    const ms=last?max(0,now-last):0;last=now;
+    const dt=paused?0:min(ms,100)*.001;
+    elapsed+=dt;
+    const state=clock.advance(dt);
+    const current=state.held||1+state.atmosphere.indexOf(max(...state.atmosphere));
+    if(activeSeason!==current){
+      activeSeason=current;
+      seasons.forEach((el,i)=>el.classList.toggle('current',i===current-1));
+    }
+    if(ms>0&&!paused){
+      frameSum+=min(ms,150);samples++;
+      if(samples>=40||frameSum>=1500){scene.adapt(frameSum/samples);frameSum=samples=0}
+    }
+    const cats=advanceCats(dt,state);
+    const ball=String(cats.some(c=>c.prop?.kind==='yarn'));
+    if(yarnButton.getAttribute('aria-pressed')!==ball)yarnButton.setAttribute('aria-pressed',ball);
+    scene.draw(elapsed,state,cats);
+    updateTouches(elapsed,cats,scene.fit);dirty=false;
+  }
+  requestAnimationFrame(frame);
+}
+try{scene=makeRenderer(canvas);controls();requestAnimationFrame(frame)}
+catch(e){console.error(e);nav.hidden=true;$('#error').textContent=e.message}
+</script>
+</body>
+</html>

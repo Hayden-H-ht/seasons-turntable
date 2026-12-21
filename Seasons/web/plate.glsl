@@ -21,7 +21,7 @@ void main(){
     vec3 under=s.x*vec3(.115,.207,.083)+s.y*vec3(.092,.17,.008)+s.z*vec3(.225,.115,.053);
     if(r<.985) c=mix(c,under/max(.001,1.-s.w),1.-s.w);
     c*=.5+.5*smoothstep(.17,.28,r);
- } else if(length(plane(q,-.075))<1.017) c=vec3(.003,.003,.006);
+ } else if(length(plane(q,-.045))<1.017) c=vec3(.003,.003,.006);
  if(((phase<1.||phase>=3.)&&autoWeight>0.||pinned.w>0.)&&r<1.16){
     vec2 w=plane(q,.034);
     float h=snow(w);
@@ -44,7 +44,9 @@ void main(){
     ice+=vec3(.18,.19,.22)*smoothstep(.955,1.,hash(floor(w*444.)))*sun;
     ice=mix(ice,vec3(.241,.346,.521),mark.r*.55);
     ice+=vec3(.09,.095,.083)*mark.g;
-    ice*=.59+.41*smoothstep(.17,.25,rad);
+    float focus=1.-smoothstep(.58,.985,rad);
+    ice*=.67+.33*focus;
+    ice=mix(ice,vec3(.34,.405,.53),smoothstep(.76,.99,rad)*.24);
     ice*=shade(w);
     float rim=.976+.012*(n(w*29.)-.5)+.006*(n(w*63.)-.5);
     ice*=1.-.19*smoothstep(.938,rim,rad);

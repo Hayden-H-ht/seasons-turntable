@@ -1,7 +1,7 @@
-// 慢放按画面高度放大，窄屏改为按宽度取景，给耳尖、尾巴和落地点留出余量。
+// 普通页以猫咪和中心互动为主，适度裁掉表盘外圈。慢放页保留自己的近景镜头。
 function cameraFit(width,height,camera=null){
   const r=width/height,ratio=16/9;
-  const zoom=camera?min(camera.maxZoom,camera.zoom*max(1,ratio/r)):min(1.15,max(1,(ratio/r)**.4));
+  const zoom=camera?min(camera.maxZoom,camera.zoom*max(1,ratio/r)):min(.96,.92*max(1,(ratio/r)**.4));
   return [min(1,ratio/r)*zoom,min(1,r/ratio)*zoom];
 }
 function makeRenderer(canvas,camera=null){

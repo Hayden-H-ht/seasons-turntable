@@ -432,7 +432,7 @@ console.log('3 cycles, 8641 poses, 5 blends, 3 speeds, 32 walks', {maxStep,maxRi
   const {snapshots,rate,duration,camera}=jumpSequence();
   assert.equal(snapshots.length,625);
   close(snapshots[0].t,39.35);close(snapshots.at(-1).t,39.35+duration);
-  assert.deepEqual(cameraFit(1280,720),[1,1]);
+  assert.deepEqual(cameraFit(1280,720),[.92,.92]);
   const views=[[320,680],[420,900],[1280,720],[800,600],[820,390]].map(([w,h])=>cameraFit(w,h,camera));
   const jumps=[0,0],peaks=[0,0];
   for(const [i,{t,state,cats}] of snapshots.entries()){
